@@ -1168,5 +1168,9 @@ func _test_chat_provider() -> void:
 	for ctx in [{"greet": true}, {"train_near": true}, {"parked": true}, {}]:
 		var line := prov.line_for("villager", ctx, rng)
 		check(union.has(line), "provider speaks from its pools (%s)" % line)
+	var friends: Array = prov.pools.get("old_friend", [])
+	check(not friends.is_empty(), "old-friend pool exists for regular drivers")
+	var familiar := prov.line_for("villager", {"greet": true, "hellos": 9}, rng)
+	check(friends.has(familiar), "a remembered driver gets the warm welcome (%s)" % familiar)
 	var bare := ChatProvider.new()
 	check(bare.line_for("villager", {}, rng) == "…", "silent provider stays silent politely")

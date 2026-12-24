@@ -17,8 +17,8 @@ var reward_cb: Callable
 ## Set by Main: (station_id) -> {pos, yaw} for settling a traveller down.
 var place_resolver: Callable
 
-const PERCH_OFF := Vector3(0.0, 2.35, -1.1)
-const PUPPY_OFF := Vector3(0.75, 0.95, -1.2)
+const PERCH_OFF := Vector3(0.0, 1.76, -1.95)   # smokebox crown: clear sky above the face
+const PUPPY_OFF := Vector3(0.72, 0.45, -1.2)  # footplate, right of the buffers
 const TRAVEL_CHATTER := ["pip pip!", "woof!", "♪", "hello!", "look at me!", "toot toot!"]
 
 
@@ -62,13 +62,15 @@ func _board(_m: FsmMachine, _i: Dictionary) -> void:
 	print("[traveller] %s boarded" % char_id)
 
 
-## Step back down onto the platform — at the journey's end, in town.
+## Step back down onto the platform — at the journey's end, in town. With a
+## proper leap off the footplate, because arriving deserves ceremony.
 func _alight(_m: FsmMachine, _i: Dictionary) -> void:
 	if not aboard:
 		return
 	aboard = false
+	var from := _model.position if _model != null else Vector3.ZERO
 	_model.reparent(get_parent(), true)
-	_model.position = _rest()
+	_model.position = from
 	_model.rotation = Vector3.ZERO
 	# Deliveries finish at the destination platform, not the home roost.
 	if place_resolver.is_valid() and dest_id != "":
@@ -76,6 +78,17 @@ func _alight(_m: FsmMachine, _i: Dictionary) -> void:
 		if not spot.is_empty():
 			position = spot.get("pos", position)
 			rotation.y = float(spot.get("yaw", rotation.y))
+	if _model == null:
+		return
+	var rest := _rest()
+	var tw := create_tween()
+	tw.tween_property(_model, "position", from + Vector3.UP * 0.65, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_model, "rotation:y", TAU, 0.45)
+	tw.tween_property(_model, "position", rest, 0.34).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void:
+		_model.rotation.y = 0.0
+		_bubble_line("woof!!" if kind == "puppy" else "pip pip!"))
+	print("[traveller] %s leapt off at the journey's end" % char_id)
 
 
 func _perk(_m: FsmMachine, _i: Dictionary) -> void:

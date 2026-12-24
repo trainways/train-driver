@@ -1853,9 +1853,11 @@ func _on_playtest_feature(id: String) -> void:
 		"pip_ride":
 			_pt_pip_ride()
 		"pip_deliver":
-			_pt_visit_station("central")
+			_pt_pip_ride()
+			get_tree().create_timer(1.6).timeout.connect(func() -> void: _pt_visit_station("central"))
 		"puppy_deliver":
-			_pt_visit_station("market")
+			_pt_visit_station("bramley")
+			get_tree().create_timer(1.6).timeout.connect(func() -> void: _pt_visit_station("market"))
 		"crew_cheer":
 			_pt_crew_cheer()
 		"turntable":
@@ -1908,6 +1910,13 @@ func _pt_visit_station(sid: String) -> void:
 		return
 	_enter_route(String(meta.route), float(meta.s_stop) - 1.5, 1)
 	train.sim.v = 0.0
+	_mode = "run"  # leaving a parked yard must not strand the bench in park
+	# Anyone waiting here hops aboard at once — the bench never waits on dwells.
+	for t in _travellers:
+		var tr := t as Traveller
+		if not tr.aboard and tr.home_id == String(sid):
+			tr.machine.start()  # fresh cycle, memories kept: dock is heard
+			tr.machine.send("dock")
 	hud.toast("Play test — %s" % String(meta.name), Color(0.8, 0.9, 1.0))
 
 
@@ -1927,6 +1936,7 @@ func _pt_stop_at(sid: String, offset: float) -> void:
 		return
 	_enter_route(String(meta.route), float(meta.s_stop) + offset, 1)
 	train.sim.v = 0.0
+	_mode = "run"
 
 
 ## Park somewhere genuinely mid-line: the discipline demo needs empty air.
@@ -1947,6 +1957,7 @@ func _pt_stop_wide() -> void:
 		s += 4.0
 	_enter_route("main", best_s, 1)
 	train.sim.v = 0.0
+	_mode = "run"
 	hud.toast("Play test — stranded mid-line; watch the manners meter.", Color(0.85, 0.9, 1.0))
 
 
@@ -2059,6 +2070,15 @@ func _advance_hint(idx: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# F1 opens the feature bench from anywhere — QA never walks back home.
+	var kb := event as InputEventKey
+	if kb != null and kb.pressed and kb.keycode == KEY_F1:
+		if _playtest.visible:
+			_playtest.hide_menu()
+		else:
+			_playtest.show_menu()
+		get_viewport().set_input_as_handled()
+		return
 	if _intro_active:
 		return
 	if event.is_action_pressed("whistle"):

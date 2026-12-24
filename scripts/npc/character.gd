@@ -57,6 +57,8 @@ func update_zone(train_pos: Vector3, live: bool, speed: float) -> void:
 	var inside := live and train_pos.distance_to(anchor_pos) <= ZONE_RADIUS
 	if inside and not _in_zone:
 		_in_zone = true
+		# Every arrival is remembered: folk warm up to a familiar driver.
+		machine.context["hellos"] = int(machine.context.get("hellos", 0)) + 1
 		machine.send("train_near", {"speed": speed, "pos": train_pos})
 	elif not inside and _in_zone:
 		_in_zone = false
@@ -278,7 +280,9 @@ func _say(_m: FsmMachine, _i: Dictionary) -> void:
 ## shipped offline pools as the fallback so the game never goes silent.
 func _line(ctx: Dictionary) -> String:
 	if chat_provider != null:
-		return chat_provider.line_for("villager", ctx, _rng)
+		var c := ctx.duplicate()
+		c["hellos"] = int(machine.context.get("hellos", 0))
+		return chat_provider.line_for("villager", c, _rng)
 	if bool(ctx.get("train_near", false)):
 		return CHAT_B[_rng.randi_range(0, CHAT_B.size() - 1)]
 	if bool(ctx.get("greet", false)):

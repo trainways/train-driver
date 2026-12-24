@@ -4,6 +4,7 @@
     "greet": ["hello!", "good day!", "oh, hi there!", "lovely weather!", "mind the gap!"],
     "train_near": ["all aboard!", "wheee!", "nice engine!", "see you next stop!", "choo choo!", "here it comes!"],
     "parked": ["toot toot!", "welcome to the yard!", "fresh paint today?", "rest your wheels."],
+    "old_friend": ["there you are!", "my favourite driver!", "back so soon?", "the good engine returns!", "I saved you a wave!"],
     "generic": ["lovely day!", "yum!", "hee hee!", "toot toot!", "the stones are nice today.", "counting the sleepers…"]
   }
 }

@@ -16,13 +16,16 @@ func configure(json: Dictionary) -> void:
 	pools = json.get("pools", {})
 
 
-## Mood keys understood today: greet / train_near / parked; else generic.
+## Mood keys understood today: greet / train_near / parked; old_friend when
+## the machine remembers enough arrivals to know your engine; else generic.
 func line_for(kind: String, ctx: Dictionary, rng: RandomNumberGenerator) -> String:
 	var mood := "generic"
 	if bool(ctx.get("train_near", false)):
 		mood = "train_near"
 	elif bool(ctx.get("parked", false)):
 		mood = "parked"
+	elif int(ctx.get("hellos", 0)) >= 4:
+		mood = "old_friend"
 	elif bool(ctx.get("greet", false)):
 		mood = "greet"
 	var arr: Array = pools.get(mood, [])
