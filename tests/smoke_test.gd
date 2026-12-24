@@ -38,6 +38,10 @@ func _init() -> void:
 	_test_rail_logic()
 	_group("rail network")
 	_test_network()
+	_group("fsm machines")
+	_test_fsm()
+	_group("crew data")
+	_test_characters()
 	_group("campaign")
 	_test_campaign()
 	_group("economy")
@@ -625,6 +629,140 @@ func _test_cargo_roles() -> void:
 		if e5 != null:
 			resolved_open = true
 	check(resolved_open, "open-route stops resolve normally")
+
+
+func _test_fsm() -> void:
+	var def := {
+		"context": {"mood": 0},
+		"initial": "off_duty",
+		"states": {
+			"off_duty": {
+				"entry": ["stretch"],
+				"on": {"shift_start": {"target": "on_duty"}},
+			},
+			"on_duty": {
+				"entry": ["clock_in"],
+				"initial": "watching",
+				"states": {
+					"watching": {
+						"entry": ["look_alive"],
+						"on": {
+							"train_near": {
+								"target": "helping",
+								"guard": {"op": "lt", "a": "speed", "b": 5.0},
+								"actions": ["wave"],
+							},
+						},
+					},
+					"helping": {
+						"entry": ["raise_flag"],
+						"exit": ["lower_flag"],
+						"on": {"train_gone": {"target": "watching", "bump": {"helped": 1}}},
+					},
+				},
+				"on": {"whistle": {"target": "off_duty", "assign": {"mood": 2}}},
+			},
+		},
+	}
+	var m := FsmMachine.build("keeper", def)
+	var acted: Array = []
+	for name in ["stretch", "clock_in", "look_alive", "wave", "raise_flag", "lower_flag"]:
+		var captured: String = String(name)
+		m.register_action(captured, func(_mm: FsmMachine, _info: Dictionary) -> void: acted.append(captured))
+	m.start()
+	check(m.path == ["off_duty"], "starts in the initial state (got %s)" % m.path)
+	check(acted == ["stretch"], "start runs entry actions (got %s)" % str(acted))
+	acted.clear()
+	check(m.send("shift_start"), "shift_start moves onto duty")
+	check(m.path == ["on_duty", "watching"], "nested initial resolved (got %s)" % str(m.path))
+	check(acted == ["clock_in", "look_alive"], "entries run outward-in (got %s)" % str(acted))
+	acted.clear()
+	check(not m.send("train_near", {"speed": 8.0}), "guard rejects a fast approach")
+	check(m.path == ["on_duty", "watching"], "rejected event leaves state alone")
+	check(m.send("train_near", {"speed": 2.0}), "slow approach is accepted")
+	check(m.path == ["on_duty", "helping"], "transition lands in the child state (got %s)" % str(m.path))
+	check(acted == ["wave", "raise_flag"], "transition action then child entry (got %s)" % str(acted))
+	# Sibling move inside the same parent must not re-enter the parent.
+	acted.clear()
+	check(m.send("train_gone"), "train leaving returns us to watching")
+	check(m.path == ["on_duty", "watching"], "sibling target resolved (got %s)" % str(m.path))
+	check(acted == ["lower_flag", "look_alive"], "exited child exits, entered child enters (got %s)" % str(acted))
+	check(int(m.context.get("helped", 0)) == 1, "bump records the favour in context")
+	# Events bubble from child up to the parent's handler.
+	acted.clear()
+	check(m.send("whistle"), "whistle bubbles to the parent machine level")
+	check(m.path == ["off_duty"], "bubble target leaves the composite entirely (got %s)" % str(m.path))
+	check(acted == ["stretch"], "parent entry runs after bubbled exits (got %s)" % str(acted))
+	check(int(m.context.get("mood", -1)) == 2, "assign writes persistent memory")
+	# Unknown events are ignored without side effects.
+	check(not m.send("_deep"), "unknown events are ignored")
+	# "after" timers fire once per visit.
+	var timed := FsmMachine.build("timer", {
+		"initial": "calm",
+		"states": {
+			"calm": {"after": [{"in": 2.0, "target": "yawning"}],
+				"on": {"rush": {"target": "yawning"}}},
+			"yawning": {"on": {"settle": {"target": "calm"}}},
+		},
+	})
+	timed.start()
+	timed.tick(1.5)
+	check(timed.current_id() == "calm", "timer has not fired early")
+	timed.tick(1.0)
+	check(timed.current_id() == "yawning", "after timer fires at its mark")
+	timed.tick(5.0)
+	check(timed.current_id() == "yawning", "timer does not repeat in-state")
+	timed.send("settle")
+	timed.tick(3.0)
+	check(timed.current_id() == "yawning", "re-entering calm restarts its timer")
+	# Save / restore keeps memory and place; stale saves fall back safely.
+	var save := m.to_save()
+	var revived := FsmMachine.restore("keeper", def, save)
+	check(revived.path == m.path, "restore resumes the saved state")
+	check(int(revived.context.get("mood", 0)) == int(m.context.get("mood", 0)), "restore keeps memory")
+	var broken := FsmMachine.restore("keeper", def, {"path": ["nowhere"], "context": {}})
+	check(broken.path == ["off_duty"], "stale save falls back to initial")
+	# Custom guards by name behave like data-driven predicates.
+	var gdef := def.duplicate(true)
+	gdef.states.watching.on.train_near.guard = "is_slow"
+	var gm := FsmMachine.build("keeper2", gdef)
+	gm.register_guard("is_slow", func(machine: FsmMachine, ctx: Dictionary) -> bool:
+		return float(ctx.get("speed", 99.0)) < 4.0)
+	gm.start()
+	gm.send("shift_start")
+	check(not gm.send("train_near", {"speed": 6.0}), "custom guard can reject")
+	check(gm.send("train_near", {"speed": 1.0}), "custom guard can accept")
+
+
+func _test_characters() -> void:
+	var f := FileAccess.open("res://data/characters.json", FileAccess.READ)
+	check(f != null, "characters.json exists")
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	check(parsed is Dictionary, "characters.json parses")
+	if not (parsed is Dictionary):
+		return
+	var machines: Dictionary = parsed.get("machines", {})
+	check(not machines.is_empty(), "at least one machine declared")
+	for cd in parsed.get("crew", []):
+		var mid := String(cd.get("machine", ""))
+		check(machines.has(mid), "crew %s references a real machine" % String(cd.get("id", "?")))
+		var kind := String((cd.get("place", {}) as Dictionary).get("kind", ""))
+		check(kind in ["junction", "crossing", "terminus", "station"], "crew place kind known (%s)" % kind)
+	# Behavioural smoke: the pointsman wakes, flags the road, remembers.
+	var pm := FsmMachine.build("pointsman", machines.get("pointsman", {}))
+	pm.start()
+	check(not pm.send("train_near", {"speed": 30.0}), "a rocket through does not wake him")
+	check(pm.send("train_near", {"speed": 3.0}), "a slow train gets his attention")
+	check(pm.path == ["on_duty", "watching"], "he stands by while watching (got %s)" % str(pm.path))
+	check(pm.send("points_set", {"aligned": true}), "points_set reaches him")
+	check(pm.path == ["on_duty", "flagging"], "the flag goes up (got %s)" % str(pm.path))
+	check(pm.send("points_set", {"aligned": false}), "re-pointing refreshes without re-entering")
+	check(pm.path == ["on_duty", "flagging"], "still flagging after refresh")
+	check(pm.send("train_gone"), "departure ends the visit")
+	check(int(pm.context.get("visits", 0)) == 1, "the visit is remembered (got %d)" % int(pm.context.get("visits", 0)))
 
 
 func _test_campaign() -> void:

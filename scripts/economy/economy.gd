@@ -19,6 +19,9 @@ var livery := "classic"
 var locomotive := "puffer"
 var extra_carriages := 0
 var extra_wagons := 0
+## Persistent FSM memory per character id — what the crew remembers about
+## you across sessions. Written by Main, saved with everything else.
+var npc_memory := {}
 
 var _fares: Dictionary = {}
 var _liveries: Array = []
@@ -205,6 +208,7 @@ func to_dict() -> Dictionary:
 		"locomotive": locomotive,
 		"extra_carriages": extra_carriages,
 		"extra_wagons": extra_wagons,
+		"npc_memory": npc_memory.duplicate(true),
 	}
 
 
@@ -217,6 +221,8 @@ func from_dict(d: Dictionary) -> void:
 	locomotive = String(d.get("locomotive", "puffer"))
 	extra_carriages = clampi(int(d.get("extra_carriages", 0)), 0, _max_extra_carriages)
 	extra_wagons = clampi(int(d.get("extra_wagons", 0)), 0, _max_extra_wagons)
+	var mem: Variant = d.get("npc_memory", {})
+	npc_memory = mem if mem is Dictionary else {}
 	# Sanitise: never allow an inconsistent state.
 	if not (livery in unlocked_liveries):
 		livery = "classic"

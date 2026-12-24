@@ -14,6 +14,7 @@ const TASKS_PATH := "res://data/tasks.json"
 const RAIL_PATH := "res://data/railway.json"
 const CAMPAIGN_PATH := "res://data/campaign.json"
 const NETWORK_PATH := "res://data/network.json"
+const CHARACTERS_PATH := "res://data/characters.json"
 
 ## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
 ## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
@@ -44,6 +45,7 @@ var tasks_json: Dictionary = {}
 var rail_json: Dictionary = {}
 var campaign_json: Dictionary = {}
 var network_json: Dictionary = {}
+var characters_json: Dictionary = {}
 var net: RailNetwork
 var campaign: Campaign
 var _map_overlay: MapOverlay
@@ -63,6 +65,7 @@ var director := CinematicDirector.new()
 var _stations: Array = []       # [{logic, node, meta}]
 var _station_by_id := {}
 var _station_side := {}
+var _crew: Array = []          # Character nodes running declarative machines
 var _rng := RandomNumberGenerator.new()
 var _btn_gas := false
 var _btn_brake := false
@@ -114,6 +117,7 @@ func _ready() -> void:
 	_build_scenery()
 	_build_economy_and_train()
 	_build_rail()
+	_build_crew()
 	_build_ui()
 	get_tree().set_auto_accept_quit(false)
 	train.step(0.0)
@@ -131,6 +135,7 @@ func _load_data() -> void:
 	rail_json = _load_json(RAIL_PATH, {})
 	campaign_json = _load_json(CAMPAIGN_PATH, {"missions": []})
 	network_json = _load_json(NETWORK_PATH, {})
+	characters_json = _load_json(CHARACTERS_PATH, {})
 	net = RailNetwork.build(network_json)
 	var pts: Array = line_json.get("curve", {}).get("points", [])
 	curve = LineCurve.build(pts, bool(line_json.get("curve", {}).get("closed", true)), 0.5)
@@ -678,6 +683,8 @@ func _park_at_terminus() -> void:
 	if r != null:
 		train.sim.s = r.turntable_s
 	hud.toast("Parked at Minehead — whistle to spin the turntable!", Color(1.0, 0.95, 0.6))
+	for c in _crew:
+		(c as Character).machine.send("parked")
 	if campaign.current_goal() == Campaign.YARD_GOAL and not _yard_counted:
 		_yard_counted = true
 		if campaign.arrive(Campaign.YARD_GOAL):
@@ -699,6 +706,66 @@ func _turntable_depart() -> void:
 	_yard_counted = false
 	hud.toast("The turntable spins you round — running back down the branch!", Color(0.8, 1.0, 0.8))
 	audio.play("chime")
+	for c in _crew:
+		(c as Character).machine.send("departed")
+
+
+## ---- crew: people driven by declarative FSMs ------------------------------
+
+func _build_crew() -> void:
+	var machines: Dictionary = characters_json.get("machines", {})
+	for cd in characters_json.get("crew", []):
+		var fr := _place_frame(cd.get("place", {}))
+		if fr.is_empty():
+			continue
+		var mdef: Dictionary = machines.get(String(cd.get("machine", "")), {})
+		if mdef.is_empty():
+			push_warning("Main: crew member %s has no machine" % String(cd.get("id", "?")))
+			continue
+		var ch := Character.new()
+		ch.name = "Crew_%s" % String(cd.get("id", "npc"))
+		add_child(ch)
+		var place: Dictionary = cd.get("place", {})
+		var side := float(place.get("side", 1))
+		var along := float(place.get("along", 0.0))
+		var pos: Vector3 = (fr["pos"] as Vector3) \
+			+ (fr["right"] as Vector3) * side * 3.2 \
+			+ (fr["tangent"] as Vector3) * along
+		var to_track := (fr["pos"] as Vector3) - pos
+		to_track.y = 0.0
+		var yaw := atan2(-to_track.x, -to_track.z) if to_track.length_squared() > 1e-6 else 0.0
+		var saved: Dictionary = economy.npc_memory.get(String(cd.get("id", "")), {})
+		ch.setup(cd, mdef, saved, pos, yaw)
+		_crew.append(ch)
+
+
+## Frame for a crew placement: junction / crossing / terminus / station.
+func _place_frame(place: Dictionary) -> Dictionary:
+	match String(place.get("kind", "")):
+		"junction":
+			return curve.frame_at(_junction_s)
+		"crossing":
+			return curve.frame_at(_crossing_s)
+		"terminus":
+			var r: RailNetwork.Route = net.route("north")
+			if r == null:
+				return {}
+			return r.curve.frame_at(r.turntable_s)
+		_:
+			var meta := _station_meta_by_id(String(place.get("station", "")))
+			if meta.is_empty():
+				return {}
+			var c: LineCurve = meta.get("curve", curve)
+			return c.frame_at(float(meta.s_stop) + float(place.get("along", 0.0)))
+	return {}
+
+
+func _tick_crew(dt: float) -> void:
+	var head_pos := train.head().global_position
+	var live := _mode == "run"
+	for c in _crew:
+		(c as Character).update_zone(head_pos, live, train.sim.v)
+		(c as Character).tick_machine(dt)
 
 
 func _tick_signals() -> void:
@@ -850,6 +917,7 @@ func _process(delta: float) -> void:
 	train.set_brake(brake)
 	train.step(d)
 	_tick_rail(d)
+	_tick_crew(d)
 
 	if not _moved_flag and train.sim.v > 0.5:
 		_moved_flag = true
@@ -1002,6 +1070,10 @@ func _on_task_pressed() -> void:
 			_switch_aligned = not _switch_aligned
 			audio.play("tap")
 			hud.toast("Points set to %s." % ["MINEHEAD BRANCH" if _switch_aligned else "THE MAIN"], Color(0.8, 0.9, 1.0))
+			for c in _crew:
+				var ch := c as Character
+				if ch.machine.machine_id == "pointsman":
+					ch.machine.send("points_set", {"aligned": _switch_aligned})
 		"yardservices":
 			hud.toggle_shop()
 		_:
@@ -1117,6 +1189,12 @@ func _update_hud() -> void:
 		hud.set_contracts("", "")
 	if hud.is_shop_open():
 		hud.refresh_shop(ShopBuilder.build(economy, loco_json, econ_json))
+	# Crew memories ride along with the save: what they remember about you
+	# (favours, visits, favourite celebration) survives between sessions.
+	var mem := {}
+	for c in _crew:
+		mem[String((c as Character).char_id)] = (c as Character).save()
+	economy.npc_memory = mem
 
 
 ## Progress towards the next rank threshold, 0..1.
@@ -1144,6 +1222,11 @@ func _on_whistle() -> void:
 		return
 	train.play_whistle()
 	audio.whistle(train.power)
+	# Everyone within earshot reacts in their own way.
+	for c in _crew:
+		var ch := c as Character
+		if ch.global_position.distance_to(train.head().global_position) <= 30.0:
+			ch.machine.send("whistle")
 	# A whistle clears any red signal within earshot on the current route.
 	for sg in _signals:
 		if String(sg.route) != _route_id:
@@ -1318,6 +1401,9 @@ func _apply_dev_placement() -> void:
 			if rj != null:
 				_enter_route("north", 6.0, -1)
 				train.sim.v = 3.0
+		"crossing":
+			train.sim.s = fposmod(_crossing_s - 10.0, curve.length)
+			train.sim.v = 4.0
 
 
 func _rebuild_consist() -> void:
