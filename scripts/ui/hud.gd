@@ -50,7 +50,6 @@ var _shop_rows: VBoxContainer
 var _shop_title: Label
 var _task_btn: Button
 var _contract_panel: PanelContainer
-var _contract_buttons: Array = []
 ## True while gameplay screens own the view (false during intro/briefings).
 var _play_ui_on := true
 var _overlay: ColorRect
@@ -94,81 +93,127 @@ func _ready() -> void:
 ## ---- stats panel: bars, not paragraphs --------------------------------
 
 func _build_stats(root: Control) -> void:
+	# A conductor's card, not a spreadsheet: coins big, two pictogram chips
+	# for what the train carries, one slim line for where we're headed.
 	var panel := PanelContainer.new()
 	root.add_child(panel)
 	_stats_panel = panel
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.13, 0.15, 0.19, 0.85)
-	sb.corner_radius_top_left = 16
-	sb.corner_radius_top_right = 16
-	sb.corner_radius_bottom_left = 16
-	sb.corner_radius_bottom_right = 16
-	sb.border_width_bottom = 5
+	sb.bg_color = Color(0.11, 0.13, 0.17, 0.9)
+	sb.corner_radius_top_left = 14
+	sb.corner_radius_top_right = 14
+	sb.corner_radius_bottom_left = 14
+	sb.corner_radius_bottom_right = 14
+	sb.border_width_bottom = 4
 	sb.border_color = Color.WHITE
-	sb.content_margin_left = 16.0
-	sb.content_margin_right = 16.0
-	sb.content_margin_top = 12.0
-	sb.content_margin_bottom = 12.0
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 8.0
 	panel.add_theme_stylebox_override("panel", sb)
 	_panel_sb = sb
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", 5)
 	panel.add_child(box)
 
 	var coin_row := HBoxContainer.new()
-	coin_row.add_theme_constant_override("separation", 10)
+	coin_row.add_theme_constant_override("separation", 8)
 	box.add_child(coin_row)
 	var coin_dot := Panel.new()
-	coin_dot.custom_minimum_size = Vector2(26, 26)
+	coin_dot.custom_minimum_size = Vector2(22, 22)
 	var dsb := StyleBoxFlat.new()
 	dsb.bg_color = Color(1.0, 0.8, 0.25)
-	dsb.corner_radius_top_left = 13
-	dsb.corner_radius_top_right = 13
-	dsb.corner_radius_bottom_left = 13
-	dsb.corner_radius_bottom_right = 13
+	dsb.corner_radius_top_left = 11
+	dsb.corner_radius_top_right = 11
+	dsb.corner_radius_bottom_left = 11
+	dsb.corner_radius_bottom_right = 11
 	coin_dot.add_theme_stylebox_override("panel", dsb)
 	coin_row.add_child(coin_dot)
-	_coins_label = _make_label(coin_row, "0", 34, Color(1.0, 0.85, 0.3))
+	_coins_label = _make_label(coin_row, "0", 30, Color(1.0, 0.85, 0.3))
+	_rank_name = _make_label(coin_row, "", 15, Color(0.72, 0.78, 0.86))
+	_rank_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-	_people_bar = _add_bar(box, "people", "People", Color(0.35, 0.75, 0.95))
-	_cargo_bar = _add_bar(box, "cargo", "Cargo", Color(0.95, 0.6, 0.25))
-	_next_bar = _add_bar(box, "next", "", Color(0.45, 0.8, 0.55))
-	_next_name = _bars["next"].label
-	_rank_bar = _add_bar(box, "rank", "", Color(0.75, 0.55, 0.95))
-	_rank_name = _bars["rank"].label
+	var chip_row := HBoxContainer.new()
+	chip_row.add_theme_constant_override("separation", 8)
+	box.add_child(chip_row)
+	_people_bar = _add_chip(chip_row, "person", Color(0.35, 0.75, 0.95))
+	_cargo_bar = _add_chip(chip_row, "crate", Color(0.95, 0.6, 0.25))
 
-	_place_rect(panel, Vector2(0, 0), panel.get_combined_minimum_size(), Vector2(14, 14))
+	var next_row := HBoxContainer.new()
+	next_row.add_theme_constant_override("separation", 6)
+	box.add_child(next_row)
+	_next_name = _make_label(next_row, "NEXT · —", 15, Color(0.62, 0.85, 0.7))
+	_next_bar = _add_bar(next_row, "next", "", Color(0.45, 0.8, 0.55))
+
+	_bars["rank"] = {"label": _rank_name, "caption": ""}
+	_place_rect(panel, Vector2(0, 0), panel.get_combined_minimum_size(), Vector2(12, 12))
+
+
+## One pictogram chip: icon + "3/12", tinted by how full the train is.
+func _add_chip(parent: Node, icon_kind: String, color: Color) -> Dictionary:
+	var chip := Panel.new()
+	chip.custom_minimum_size = Vector2(96, 34)
+	var csb := StyleBoxFlat.new()
+	csb.bg_color = Color(0.08, 0.09, 0.12, 0.9)
+	csb.corner_radius_top_left = 10
+	csb.corner_radius_top_right = 10
+	csb.corner_radius_bottom_left = 10
+	csb.corner_radius_bottom_right = 10
+	csb.content_margin_left = 6.0
+	csb.content_margin_right = 8.0
+	chip.add_theme_stylebox_override("panel", csb)
+	parent.add_child(chip)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	chip.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var ic := TextureRect.new()
+	ic.texture = _icon_texture(icon_kind)
+	ic.custom_minimum_size = Vector2(24, 24)
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	row.add_child(ic)
+	var lbl := _make_label(row, "0/0", 20, Color.WHITE)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var entry := {"chip": chip, "sb": csb, "label": lbl, "base": color, "last": ""}
+	_bars[_chip_key(icon_kind)] = entry
+	return entry
+
+
+static func _chip_key(icon_kind: String) -> String:
+	return "people" if icon_kind == "person" else "cargo"
 
 
 func _add_bar(parent: Node, key: String, caption: String, color: Color) -> Dictionary:
 	var row := VBoxContainer.new()
 	row.add_theme_constant_override("separation", 2)
 	parent.add_child(row)
-	var cap := _make_label(row, caption, 20, Color(0.8, 0.85, 0.9))
+	var cap: Label = null
+	if caption != "":
+		cap = _make_label(row, caption, 20, Color(0.8, 0.85, 0.9))
 	var track := Panel.new()
-	track.custom_minimum_size = Vector2(240, 16)
+	track.custom_minimum_size = Vector2(150, 10)
 	var tsb := StyleBoxFlat.new()
 	tsb.bg_color = Color(0.08, 0.09, 0.12, 0.9)
-	tsb.corner_radius_top_left = 8
-	tsb.corner_radius_top_right = 8
-	tsb.corner_radius_bottom_left = 8
-	tsb.corner_radius_bottom_right = 8
+	tsb.corner_radius_top_left = 5
+	tsb.corner_radius_top_right = 5
+	tsb.corner_radius_bottom_left = 5
+	tsb.corner_radius_bottom_right = 5
 	track.add_theme_stylebox_override("panel", tsb)
 	row.add_child(track)
 	var fill := Panel.new()
 	fill.anchor_top = 0.0
 	fill.anchor_bottom = 1.0
-	fill.offset_top = 2.0
-	fill.offset_bottom = -2.0
-	fill.offset_left = 2.0
-	fill.offset_right = 2.0
+	fill.offset_top = 1.0
+	fill.offset_bottom = -1.0
+	fill.offset_left = 1.0
+	fill.offset_right = 1.0
 	var fsb := StyleBoxFlat.new()
 	fsb.bg_color = color
-	fsb.corner_radius_top_left = 6
-	fsb.corner_radius_top_right = 6
-	fsb.corner_radius_bottom_left = 6
-	fsb.corner_radius_bottom_right = 6
+	fsb.corner_radius_top_left = 4
+	fsb.corner_radius_top_right = 4
+	fsb.corner_radius_bottom_left = 4
+	fsb.corner_radius_bottom_right = 4
 	fill.add_theme_stylebox_override("panel", fsb)
 	track.add_child(fill)
 	_bars[key] = {"fill": fill, "track": track, "label": cap, "caption": caption}
@@ -182,19 +227,38 @@ var _rank_bar: Dictionary
 var _panel_sb: StyleBoxFlat
 
 
-## ratio 0..1 fills the bar; value_text shows a tiny number at the right.
+## Fills bars and chips. Chips pulse and deepen colour whenever their count
+## changes, so loading a wagon feels like something happening.
 func set_bar(key: String, ratio: float, value_text: String = "") -> void:
 	var b: Dictionary = _bars.get(key, {})
 	if b.is_empty():
 		return
-	var track: Panel = b.track
-	var fill: Panel = b.fill
-	var w := maxf(track.size.x - 4.0, 1.0)
-	fill.offset_right = 2.0 + w * clampf(ratio, 0.0, 1.0)
-	if value_text != "":
-		b.label.text = "%s %s" % [String(b.caption), value_text] if String(b.caption) != "" else value_text
-	else:
-		b.label.text = String(b.caption)
+	if b.has("chip"):
+		var r := clampf(ratio, 0.0, 1.0)
+		var sb: StyleBoxFlat = b.sb
+		sb.bg_color = Color(0.08, 0.09, 0.12, 0.92).lerp((b.base as Color).darkened(0.5), 0.25 + 0.55 * r)
+		var txt := value_text if value_text != "" else String(b.label.text)
+		if txt != String(b.label.text):
+			b.label.text = txt
+			var chip: Panel = b.chip
+			chip.pivot_offset = chip.size * 0.5
+			chip.scale = Vector2(1.14, 1.14)
+			var tw := create_tween()
+			tw.tween_property(chip, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		return
+	var track: Panel = b.get("track", null)
+	var fill: Panel = b.get("fill", null)
+	if track != null and fill != null:
+		var w := maxf(track.size.x - 4.0, 1.0)
+		fill.offset_right = 2.0 + w * clampf(ratio, 0.0, 1.0)
+	var lbl: Label = b.get("label", null)
+	if lbl != null:
+		if String(b.caption) != "" and value_text != "":
+			lbl.text = "%s %s" % [String(b.caption), value_text]
+		elif value_text != "":
+			lbl.text = value_text
+		else:
+			lbl.text = String(b.caption)
 
 
 ## ---- thumb zones --------------------------------------------------------
@@ -396,7 +460,7 @@ func _build_centre_column(root: Control) -> void:
 	_hint_panel = PanelContainer.new()
 	root.add_child(_hint_panel)
 	var hsb := StyleBoxFlat.new()
-	hsb.bg_color = Color(0.1, 0.12, 0.16, 0.75)
+	hsb.bg_color = Color(0.09, 0.11, 0.15, 0.9)
 	hsb.corner_radius_top_left = 14
 	hsb.corner_radius_top_right = 14
 	hsb.corner_radius_bottom_left = 14
@@ -465,48 +529,164 @@ var _speed_track_width := 220.0
 
 
 func _build_ticker(root: Control) -> void:
+	# Announcements live on their own dark plate with a coloured underline
+	# per mood: readable over any backdrop, sky, platform or crane.
+	_ticker_panel = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.09, 0.13, 0.93)
+	sb.corner_radius_top_left = 14
+	sb.corner_radius_top_right = 14
+	sb.corner_radius_bottom_left = 14
+	sb.corner_radius_bottom_right = 14
+	sb.border_width_bottom = 5
+	sb.border_color = Color(1.0, 0.85, 0.3)
+	sb.content_margin_left = 22.0
+	sb.content_margin_right = 22.0
+	sb.content_margin_top = 10.0
+	sb.content_margin_bottom = 12.0
+	_ticker_panel.add_theme_stylebox_override("panel", sb)
+	_ticker_sb = sb
+	root.add_child(_ticker_panel)
 	_ticker = Label.new()
 	_ticker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ticker.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_ticker.add_theme_font_size_override("font_size", 30)
-	_ticker.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_ticker.add_theme_constant_override("outline_size", 8)
+	_ticker.add_theme_font_size_override("font_size", 28)
 	_ticker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ticker.modulate.a = 0.0
-	root.add_child(_ticker)
-	_ticker.anchor_left = 0.5
-	_ticker.anchor_right = 0.5
-	_ticker.offset_left = -330.0
-	_ticker.offset_right = 330.0
-	_ticker.offset_top = 14.0
-	_ticker.offset_bottom = 96.0
+	_ticker_panel.add_child(_ticker)
+	_ticker_panel.anchor_left = 0.5
+	_ticker_panel.anchor_right = 0.5
+	_ticker_panel.offset_left = -360.0
+	_ticker_panel.offset_right = 360.0
+	_ticker_panel.offset_top = 12.0
+	_ticker_panel.offset_bottom = 96.0
+	_ticker_panel.pivot_offset = Vector2(360.0, 42.0)
+	_ticker_panel.modulate.a = 0.0
+
+
+var _ticker_panel: PanelContainer
+var _ticker_sb: StyleBoxFlat
 
 
 func _build_contract_card(root: Control) -> void:
 	_contract_panel = PanelContainer.new()
 	root.add_child(_contract_panel)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.13, 0.15, 0.19, 0.92)
+	sb.bg_color = Color(0.11, 0.13, 0.17, 0.92)
 	sb.corner_radius_top_left = 16
 	sb.corner_radius_top_right = 16
 	sb.corner_radius_bottom_left = 16
 	sb.corner_radius_bottom_right = 16
-	sb.content_margin_left = 14.0
-	sb.content_margin_right = 14.0
-	sb.content_margin_top = 12.0
-	sb.content_margin_bottom = 12.0
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 10.0
+	sb.content_margin_bottom = 10.0
 	_contract_panel.add_theme_stylebox_override("panel", sb)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	_contract_panel.add_child(box)
-	var title := _make_label(box, "Pick a job:", 24, Color(1.0, 0.9, 0.5))
-	for i in range(2):
-		var b := _make_button(box, "", BTN_STEEL, Vector2(400, 60), 22)
-		var idx := i
-		b.pressed.connect(func() -> void: contract_chosen.emit(idx))
-		_contract_buttons.append(b)
+	_contract_box = VBoxContainer.new()
+	_contract_box.add_theme_constant_override("separation", 8)
+	_contract_panel.add_child(_contract_box)
+	var title := _make_label(_contract_box, "Pick a job:", 24, Color(1.0, 0.9, 0.5))
+	_contract_title = title
 	_contract_panel.visible = false
-	_place_rect(_contract_panel, Vector2(1, 0), _contract_panel.get_combined_minimum_size(), Vector2(14, 14))
+	_place_rect(_contract_panel, Vector2(1, 0), _contract_panel.get_combined_minimum_size(), Vector2(12, 12))
+
+
+var _contract_box: VBoxContainer
+var _contract_title: Label
+
+
+## Job cards built from Main's offer dicts: destination pictogram, who rides
+## (people/crates counts as icons), the purse, and an honest verdict on
+## whether THIS train can carry it — with a star on the best suited one.
+func set_contracts(offered: Array) -> void:
+	if _contract_box == null:
+		return
+	var show := offered.size() >= 2 and _play_ui_on
+	_contract_panel.visible = show
+	if not show:
+		return
+	for child in _contract_box.get_children():
+		if child is Button:
+			child.queue_free()
+	for i in range(2):
+		var o: Dictionary = offered[i]
+		var idx := i
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(430, 92)
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 20)
+		var csb := StyleBoxFlat.new()
+		csb.bg_color = Color(0.16, 0.19, 0.25)
+		csb.corner_radius_top_left = 14
+		csb.corner_radius_top_right = 14
+		csb.corner_radius_bottom_left = 14
+		csb.corner_radius_bottom_right = 14
+		csb.border_width_bottom = 5
+		csb.border_color = _badge_color(String(o.get("badge", "")))
+		csb.content_margin_left = 12.0
+		csb.content_margin_top = 8.0
+		b.add_theme_stylebox_override("normal", csb)
+		var hb := csb.duplicate()
+		hb.bg_color = Color(0.22, 0.27, 0.34)
+		b.add_theme_stylebox_override("hover", hb)
+		b.pressed.connect(func() -> void: contract_chosen.emit(idx))
+		_contract_box.add_child(b)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		b.add_child(row)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var ic := TextureRect.new()
+		ic.texture = _icon_texture(String(o.get("icon", "passenger")))
+		ic.custom_minimum_size = Vector2(46, 46)
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(ic)
+		var mid := VBoxContainer.new()
+		mid.add_theme_constant_override("separation", 2)
+		row.add_child(mid)
+		var dest := _make_label(mid, String(o.get("title", "?")), 24, Color.WHITE)
+		var sub := HBoxContainer.new()
+		sub.add_theme_constant_override("separation", 12)
+		mid.add_child(sub)
+		var pax_n := int(o.get("pax", 0))
+		var cargo_n := int(o.get("cargo", 0))
+		if pax_n > 0:
+			sub.add_child(_mini_count("person", pax_n, Color(0.55, 0.85, 1.0)))
+		if cargo_n > 0:
+			sub.add_child(_mini_count("crate", cargo_n, Color(1.0, 0.72, 0.35)))
+		var right := VBoxContainer.new()
+		right.add_theme_constant_override("separation", 2)
+		right.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(right)
+		_make_label(right, "+%dc" % int(o.get("coins", 0)), 26, Color(1.0, 0.85, 0.3))
+		var badge := _make_label(right, String(o.get("badge", "")), 15, _badge_color(String(o.get("badge", ""))))
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# Re-measure once the real cards exist: a stale minimum size would push
+	# the whole panel off the right-hand edge.
+	_place_rect(_contract_panel, Vector2(1, 0), _contract_panel.get_combined_minimum_size(), Vector2(12, 12))
+
+
+static func _badge_color(badge: String) -> Color:
+	match badge:
+		"BEST FIT ★":
+			return Color(1.0, 0.85, 0.25)
+		"FITS YOUR TRAIN!":
+			return Color(0.55, 0.95, 0.55)
+		_:
+			return Color(1.0, 0.6, 0.45)
+
+
+## Tiny icon + number pair used inside job cards ("👤4 📦3" without emoji).
+func _mini_count(icon_kind: String, n: int, color: Color) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	var ic := TextureRect.new()
+	ic.texture = _icon_texture(icon_kind)
+	ic.custom_minimum_size = Vector2(20, 20)
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	box.add_child(ic)
+	var l := _make_label(box, str(n), 19, color)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return box
 
 
 func _build_shop(root: Control) -> void:
@@ -611,6 +791,20 @@ func set_modal(open: bool) -> void:
 func set_hint(text: String) -> void:
 	_hint_label.text = text
 	_hint_panel.visible = text != ""
+	if _hint_tw != null and _hint_tw.is_valid():
+		_hint_tw.kill()
+	if text == "":
+		return
+	# Hints are hand-holding, not furniture: they melt away after a moment
+	# so the world (and the job cards) get the stage back.
+	_hint_panel.modulate.a = 1.0
+	_hint_tw = create_tween()
+	_hint_tw.tween_interval(7.5)
+	_hint_tw.tween_property(_hint_panel, "modulate:a", 0.0, 0.9)
+	_hint_tw.tween_callback(func() -> void: _hint_panel.visible = false)
+
+
+var _hint_tw: Tween = null
 
 
 ## One-line queued ticker: results and events share a single calm lane.
@@ -678,6 +872,10 @@ func _icon_texture(kind: String) -> Texture2D:
 	match kind:
 		"passenger":
 			_icon_ticket(img)
+		"person":
+			_icon_person(img)
+		"crate":
+			_icon_crate(img)
 		"quarry":
 			_icon_stone(img)
 		"market":
@@ -697,6 +895,20 @@ func _icon_texture(kind: String) -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_icon_cache[kind] = tex
 	return tex
+
+
+static func _icon_person(img: Image) -> void:
+	var skin := Color(0.55, 0.85, 1.0)
+	var dark := Color(0.2, 0.4, 0.6)
+	# Head + shoulders silhouette, kid-simple.
+	for y in range(8, 20):
+		for x in range(16, 28):
+			if (x - 22) * (x - 22) + (y - 14) * (y - 14) < 36:
+				img.set_pixel(x, y, skin)
+	for y in range(22, 38):
+		for x in range(10, 34):
+			if absi(x - 22) <= (y - 22) + 4 and (y - 22) < 14:
+				img.set_pixel(x, y, dark if (x + y) % 2 == 0 else skin)
 
 
 static func _icon_ticket(img: Image) -> void:
@@ -811,17 +1023,6 @@ static func _icon_star(img: Image) -> void:
 				img.set_pixel(x, y, white)
 
 
-func set_contracts(a: String, b: String) -> void:
-	if _contract_panel == null:
-		return
-	# Offers never peer out from behind a briefing or intro screen.
-	var show := a != "" and b != "" and _play_ui_on
-	_contract_panel.visible = show
-	if show:
-		(_contract_buttons[0] as Button).text = a
-		(_contract_buttons[1] as Button).text = b
-
-
 ## UI accent follows the chosen train's livery.
 func set_accent(color: Color) -> void:
 	if _panel_sb != null:
@@ -837,7 +1038,7 @@ func update(payload: Dictionary) -> void:
 	set_bar("cargo", float(payload.get("cargo_ratio", 0.0)), "%d/%d" % [
 		int(payload.get("cargo", 0)), int(payload.get("cargo_cap", 0))])
 	set_bar("next", float(payload.get("approach_ratio", 0.0)))
-	_next_name.text = String(payload.get("next_name", "—"))
+	_next_name.text = "NEXT · %s" % String(payload.get("next_name", "—"))
 	set_bar("rank", float(payload.get("rank_ratio", 0.0)))
 	_rank_name.text = String(payload.get("rank", "Driver"))
 	var kmh := int(payload.get("kmh", 0))
@@ -868,22 +1069,31 @@ func _process(delta: float) -> void:
 func _tick_ticker(delta: float) -> void:
 	if _ticker_active:
 		_ticker_t -= delta
-		if _ticker_t <= 0.35 and not _ticker_fading:
+		if _ticker_t <= 0.4 and not _ticker_fading:
 			_ticker_fading = true
 			var tw := create_tween()
-			tw.tween_property(_ticker, "modulate:a", 0.0, 0.35)
+			tw.tween_property(_ticker_panel, "modulate:a", 0.0, 0.4)
 		if _ticker_t <= 0.0:
 			_ticker_active = false
 			_ticker_fading = false
 			_ticker.text = ""
-			_ticker.modulate.a = 0.0
+			_ticker_panel.modulate.a = 0.0
 		return
 	if _ticker_queue.is_empty():
 		return
 	var item: Dictionary = _ticker_queue.pop_front()
 	_ticker.text = String(item.text)
 	_ticker.add_theme_color_override("font_color", item.color)
-	_ticker.modulate.a = 1.0
+	_ticker_sb.border_color = item.color
+	# Job cards own the top-right shelf: announcements slide under them
+	# instead of fighting for the same pixels.
+	var under := _contract_panel != null and _contract_panel.visible
+	_ticker_panel.offset_top = 268.0 if under else 12.0
+	_ticker_panel.offset_bottom = 352.0 if under else 96.0
+	_ticker_panel.modulate.a = 1.0
+	_ticker_panel.scale = Vector2(0.92, 0.92)
+	var pop := create_tween()
+	pop.tween_property(_ticker_panel, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_ticker_active = true
 	_ticker_fading = false
 	_ticker_t = TICKER_TIME

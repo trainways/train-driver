@@ -1572,9 +1572,9 @@ func _update_hud() -> void:
 		"kmh": int(round(train.sim.kmh())),
 	})
 	if missions.offered.size() == 2 and not _intro_active:
-		hud.set_contracts(missions.offer_text(0), missions.offer_text(1))
+		hud.set_contracts(_contract_cards())
 	else:
-		hud.set_contracts("", "")
+		hud.set_contracts([])
 	if hud.is_shop_open():
 		hud.refresh_shop(ShopBuilder.build(economy, loco_json, econ_json))
 	# Crew memories ride along with the save: what they remember about you
@@ -1596,9 +1596,44 @@ func _rank_ratio() -> float:
 	return clampf(float(scoring.score - cur) / maxf(float(nxt - cur), 1.0), 0.0, 1.0)
 
 
+## Kid-clear job cards: destination pictogram, who rides, the purse — and an
+## honest verdict on whether THIS train can carry the load, star on the best.
+func _contract_cards() -> Array:
+	var out: Array = []
+	var best_i := -1
+	var best_coins := -1
+	for i in range(missions.offered.size()):
+		var c: Dictionary = missions.offered[i]
+		var is_cargo := String(c.get("kind", "")) == "cargo"
+		var dest_id := String(c.get("station", ""))
+		var meta := _station_meta_by_id(dest_id)
+		var count := int(c.get("count", 0))
+		var cap := int(train.cargo_cap) if is_cargo else int(train.pax_cap)
+		var coins := int(c.get("coins", 0))
+		out.append({
+			"icon": String(meta.get("kind", "freight")) if not meta.is_empty() else ("freight" if is_cargo else "passenger"),
+			"title": String(meta.get("name", dest_id.capitalize())),
+			"pax": 0 if is_cargo else count,
+			"cargo": count if is_cargo else 0,
+			"coins": coins,
+			"ready": cap >= count,
+		})
+		if cap >= count and coins > best_coins:
+			best_coins = coins
+			best_i = i
+	for i in range(out.size()):
+		if i == best_i:
+			out[i]["badge"] = "BEST FIT ★"
+		elif bool(out[i].ready):
+			out[i]["badge"] = "FITS YOUR TRAIN!"
+		else:
+			out[i]["badge"] = "TOO BIG — GROW THE TRAIN"
+	return out
+
+
 func _on_contract_chosen(index: int) -> void:
 	missions.choose(index)
-	hud.set_contracts("", "")
+	hud.set_contracts([])
 	hud.toast("Contract accepted: %s" % missions.progress_text(), Color(1.0, 0.95, 0.6))
 	audio.play("chime")
 	_advance_hint(3)
