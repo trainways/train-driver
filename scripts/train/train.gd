@@ -13,6 +13,9 @@ const COUPLING_GAP := 0.6
 
 var curve: LineCurve
 var sim := TrainSim.new()
+## Power type of the current locomotive ("steam" | "diesel" | "electric") —
+## drives smoke, horn sound and the pedal label.
+var power := "steam"
 
 ## Player input flags (set by Main from keys / touch pedals).
 var gas := false
@@ -60,13 +63,14 @@ func _rebuild(loco_def: Dictionary, car_defs: Array, plan: Dictionary, livery_co
 
 	pax_cap = 0
 	cargo_cap = 0
+	power = String(loco_def.get("power", "steam"))
 
 	# Locomotive first.
-	var loco_node := _make_unit("Loco", loco_def)
+	var loco_node := _make_unit("Loco", loco_def, true)
 	var loco_len := _measure(loco_node)
 	_add_unit(loco_node, loco_def, loco_len, "loco", 0.0)
-	if bool(loco_def.get("steam", false)):
-		_attach_smoke(loco_node, loco_def, livery_color)
+	if power != "electric":
+		_attach_smoke(loco_node, loco_def, livery_color, power)
 	_apply_livery(loco_node, livery_color)
 
 	# Then carriages and wagons in order.
@@ -90,9 +94,12 @@ func _rebuild(loco_def: Dictionary, car_defs: Array, plan: Dictionary, livery_co
 			cargo_cap += cap
 		back += clen + COUPLING_GAP
 
-	# Convert stored front-gap offsets into centre offsets.
+	# Convert stored front-gap offsets into centre offsets, and hang cargo
+	# crates on every freight wagon (visibility follows the load).
 	for u in _units:
 		u.center_back += u.len * 0.5
+		if String(u.kind) == "cargo":
+			u.crates = _build_crates(u.node as Node3D)
 
 
 func _add_unit(node: Node3D, def: Dictionary, length: float, kind: String, front_gap: float) -> void:
@@ -103,10 +110,11 @@ func _add_unit(node: Node3D, def: Dictionary, length: float, kind: String, front
 		"len": length,
 		"kind": kind,
 		"center_back": front_gap,
+		"crates": [],
 	})
 
 
-func _make_unit(node_name: String, def: Dictionary) -> Node3D:
+func _make_unit(node_name: String, def: Dictionary, is_loco := false) -> Node3D:
 	var unit := Node3D.new()
 	unit.name = node_name
 	var path := String(def.get("model", ""))
@@ -116,7 +124,63 @@ func _make_unit(node_name: String, def: Dictionary) -> Node3D:
 			var inst := packed.instantiate() as Node3D
 			ModelUtil.fit_and_place(inst, float(def.get("fit_length", 5.0)), float(def.get("model_rot_y", 0.0)))
 			unit.add_child(inst)
+	elif is_loco:
+		# No scanned model: build a chunky procedural body instead.
+		var proc := LocoVisuals.build_electric(Color.WHITE)
+		ModelUtil.fit_and_place(proc, float(def.get("fit_length", 5.0)), 0.0)
+		unit.add_child(proc)
 	return unit
+
+
+## Six crate slots per wagon: two layers of three, filled in order.
+func _build_crates(wagon: Node3D) -> Array:
+	var crates: Array = []
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.55, 0.38, 0.22)
+	mat.roughness = 0.9
+	var slot := 0
+	for layer in range(2):
+		for col in range(3):
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.62, 0.55, 0.62)
+			mi.mesh = bm
+			mi.position = Vector3(0.0, 1.05 + float(layer) * 0.56, -1.3 + float(col) * 1.3)
+			mi.rotation.y = float(slot % 3) * 0.12
+			mi.material_override = mat
+			mi.visible = false
+			wagon.add_child(mi)
+			crates.append(mi)
+			slot += 1
+	return crates
+
+
+## Split `cargo` across wagon capacities, filling wagons in order.
+static func cargo_split(cargo: int, caps: Array) -> Array:
+	var out: Array = []
+	var left := maxi(cargo, 0)
+	for cap in caps:
+		var take := clampi(left, 0, int(cap))
+		out.append(take)
+		left -= take
+	return out
+
+
+func _update_crates() -> void:
+	var wagon_units: Array = []
+	for u in _units:
+		if String(u.kind) == "cargo":
+			wagon_units.append(u)
+	if wagon_units.is_empty():
+		return
+	var caps: Array = []
+	for u in wagon_units:
+		caps.append(int((u.def as Dictionary).get("capacity", 6)))
+	var split := cargo_split(int(state.cargo), caps)
+	for i in range(wagon_units.size()):
+		var crates: Array = wagon_units[i].crates
+		for j in range(crates.size()):
+			(crates[j] as MeshInstance3D).visible = j < int(split[i])
 
 
 func _measure(unit: Node3D) -> float:
@@ -126,14 +190,17 @@ func _measure(unit: Node3D) -> float:
 	return maxf(aabb.size.x, aabb.size.z)
 
 
-func _attach_smoke(loco_node: Node3D, def: Dictionary, livery_color: Color) -> void:
+func _attach_smoke(loco_node: Node3D, def: Dictionary, livery_color: Color, kind := "steam") -> void:
+	var diesel := kind == "diesel"
 	_smoke = GPUParticles3D.new()
-	_smoke.amount = 40
+	_smoke.amount = 18 if diesel else 40
 	_smoke.lifetime = 1.25
 	var co: Array = def.get("chimney_offset", [0.0, 2.8, -1.4])
+	if diesel:
+		co = [float(co[0]), float(co[1]) * 0.8, float(co[2])]
 	_smoke.position = Vector3(float(co[0]), float(co[1]), float(co[2]))
 	_smoke.emitting = false
-	_smoke.draw_pass_1 = _smoke_mesh()
+	_smoke.draw_pass_1 = _smoke_mesh(diesel)
 
 	_smoke_mat = ParticleProcessMaterial.new()
 	_smoke_mat.direction = Vector3(0.0, 1.0, 0.25)
@@ -143,18 +210,21 @@ func _attach_smoke(loco_node: Node3D, def: Dictionary, livery_color: Color) -> v
 	_smoke_mat.initial_velocity_max = 1.4
 	_smoke_mat.damping_min = 0.6
 	_smoke_mat.damping_max = 1.2
-	_smoke_mat.scale_min = 0.3
-	_smoke_mat.scale_max = 0.62
+	_smoke_mat.scale_min = 0.16 if diesel else 0.3
+	_smoke_mat.scale_max = 0.34 if diesel else 0.62
 	_smoke.process_material = _smoke_mat
 	loco_node.add_child(_smoke)
 
 
-func _smoke_mesh() -> QuadMesh:
+func _smoke_mesh(diesel := false) -> QuadMesh:
 	var q := QuadMesh.new()
 	q.size = Vector2(1.0, 1.0)
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.92, 0.92, 0.94, 0.5)
+	if diesel:
+		mat.albedo_color = Color(0.55, 0.55, 0.58, 0.45)
+	else:
+		mat.albedo_color = Color(0.92, 0.92, 0.94, 0.5)
 	mat.albedo_texture = _puff_texture()
 	mat.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -206,6 +276,7 @@ func step(delta: float) -> void:
 	sim.brake = 1.0 if braking else 0.0
 	sim.step(delta)
 	_place_units()
+	_update_crates()
 	_update_smoke(delta)
 	_update_pop(delta)
 

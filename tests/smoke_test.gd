@@ -26,6 +26,12 @@ func _init() -> void:
 	_test_basis()
 	_group("station logic")
 	_test_station_logic()
+	_group("scoring and streaks")
+	_test_scoring()
+	_group("contracts")
+	_test_missions()
+	_group("cargo split")
+	_test_cargo_split()
 	_group("economy")
 	_test_economy()
 	_group("track geometry")
@@ -65,6 +71,16 @@ func _json(path: String) -> Dictionary:
 	var d: Variant = JSON.parse_string(f.get_as_text())
 	f.close()
 	return d
+
+
+var _test_rng_cache: RandomNumberGenerator = null
+
+
+func _rng_test() -> RandomNumberGenerator:
+	if _test_rng_cache == null:
+		_test_rng_cache = RandomNumberGenerator.new()
+		_test_rng_cache.seed = 99
+	return _test_rng_cache
 
 
 func _curve() -> LineCurve:
@@ -263,10 +279,10 @@ func _test_station_logic() -> void:
 	var t2 := {"pax": {"bramley": 2}, "cargo": 0}
 	var resolved2 := false
 	for _i in range(120):
-		var e2: Variant = st2.tick(102.0, 0.0, 1.0 / 60.0, t2, ctx)
+		var e2: Variant = st2.tick(103.0, 0.0, 1.0 / 60.0, t2, ctx)
 		if e2 != null:
 			resolved2 = true
-			check(String(e2["grade"]) == "good", "2 m error grades good (got %s)" % e2["grade"])
+			check(String(e2["grade"]) == "good", "3 m error grades good (got %s)" % e2["grade"])
 			# coins = 2 * 3 * 1.5 + 2 = 11
 			check(int(e2["coins"]) == 11, "good payout (got %d)" % int(e2["coins"]))
 	check(resolved2, "second station resolves")
@@ -279,12 +295,28 @@ func _test_station_logic() -> void:
 	var t3 := {"pax": {"moor": 1}, "cargo": 0}
 	var ok_ev: Dictionary = {}
 	for _i in range(120):
-		var e3: Variant = st3.tick(103.5, 0.0, 1.0 / 60.0, t3, ctx)
+		var e3: Variant = st3.tick(104.5, 0.0, 1.0 / 60.0, t3, ctx)
 		if e3 != null:
 			ok_ev = e3
 	check(not ok_ev.is_empty(), "far-but-in-zone stop still resolves")
-	check(String(ok_ev.get("grade", "")) == "ok", "3.5 m error grades ok (got %s)" % ok_ev.get("grade", "?"))
+	check(String(ok_ev.get("grade", "")) == "ok", "4.5 m error grades ok (got %s)" % ok_ev.get("grade", "?"))
 	check(int(ok_ev.get("coins", -1)) == 3, "ok payout has no bonus (got %d)" % int(ok_ev.get("coins", -1)))
+	# --- micro-task state resets on a fresh visit
+	st.task_done = true
+	for _i in range(120):
+		st.tick(140.0, 9.0, 1.0 / 60.0, {"pax": {}, "cargo": 0}, ctx)  # leave the zone
+	for _i in range(30):
+		st.tick(100.0, 0.0, 1.0 / 60.0, {"pax": {}, "cargo": 0}, ctx)  # re-approach
+	check(not st.task_done, "task state resets when the train returns")
+	# --- boarding never sends passengers to the station they boarded at
+	var st7 := StationLogic.new()
+	st7.id = "central"
+	st7.destinations = ["central", "bramley", "moor"]
+	var self_pick := false
+	for _i in range(40):
+		if String(st7._random_dest(_rng_test()) ) == "central":
+			self_pick = true
+	check(not self_pick, "boarded passengers never target their boarding station")
 	# --- missed: sweep through the zone at speed
 	var st4 := StationLogic.new()
 	st4.id = "pit"
@@ -325,6 +357,64 @@ func _test_station_logic() -> void:
 	for _i in range(130):
 		st6.tick(400.0, 9.0, 1.0 / 60.0, {"pax": {}, "cargo": 0}, ctx)
 	check(st6.waiting_pax >= 2, "waiting passengers regenerate over time (got %d)" % st6.waiting_pax)
+
+
+func _test_scoring() -> void:
+	var sc := Scoring.new()
+	check(sc.register_stop("perfect") == 10, "first perfect stop = 10 pts")
+	check(sc.register_stop("perfect") == 15, "streak x2 multiplies to 15 pts")
+	check(sc.register_stop("good") == 12, "streak x3 good = 6*2.0 = 12 pts")
+	check(sc.streak == 3, "streak counts good stops too")
+	sc.register_stop("ok")
+	check(sc.streak == 0, "an ok stop breaks the streak")
+	sc.register_stop("perfect")
+	sc.register_miss()
+	check(sc.streak == 0, "a miss breaks the streak")
+	var fresh := Scoring.new()
+	fresh.score = 400
+	check(fresh.rank_name() == "Station Master", "rank from score (got %s)" % fresh.rank_name())
+	fresh.score = 0
+	check(fresh.rank_name() == "Driver", "starting rank")
+
+
+func _test_missions() -> void:
+	var stations := [
+		{"id": "central", "name": "Central", "kind": "passenger"},
+		{"id": "bramley", "name": "Bramley", "kind": "passenger"},
+		{"id": "pit", "name": "Pit", "kind": "freight"},
+	]
+	var params := {"reward_per_unit": 6, "completion_bonus": 15, "target_lo": 2, "target_hi": 2, "kinds": ["passengers"]}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var mt := MissionTracker.new()
+	mt.setup(stations, params, rng)
+	check(mt.offered.size() == 2, "two contracts offered to choose between")
+	check(mt.offer_text(0) != "" and mt.offer_text(1) != "", "contract texts built")
+	mt.choose(0)
+	check(mt.active.get("count", 0) == 2, "fixed target size honoured")
+	check(mt.offered.is_empty(), "offer clears once chosen")
+	var target := String(mt.active.station)
+	var prog: Variant = mt.on_delivery(target, 1, 0)
+	check(prog == null and int(mt.active.progress) == 1, "partial progress tracked")
+	var comp: Variant = mt.on_delivery(target, 1, 0)
+	check(comp != null and String(comp.type) == "complete", "contract completes")
+	check(int(comp.coins) == 2 * 6 + 15, "contract coins = count*per + bonus (got %d)" % int(comp.coins))
+	check(mt.offered.size() == 2, "next pair offered after completion")
+	# Deliveries to the wrong station never progress.
+	var mt2 := MissionTracker.new()
+	mt2.setup(stations, params, rng)
+	mt2.choose(1)
+	var wrong := "bramley" if String(mt2.active.station) != "bramley" else "central"
+	check(mt2.on_delivery(wrong, 3, 0) == null, "wrong-station deliveries ignored")
+
+
+func _test_cargo_split() -> void:
+	var a := Train.cargo_split(4, [6, 6])
+	check(a[0] == 4 and a[1] == 0, "cargo fills first wagon")
+	var b := Train.cargo_split(8, [6, 6])
+	check(b[0] == 6 and b[1] == 2, "cargo spills to second wagon")
+	var c := Train.cargo_split(0, [6])
+	check(c[0] == 0, "empty cargo")
 
 
 func _test_economy() -> void:

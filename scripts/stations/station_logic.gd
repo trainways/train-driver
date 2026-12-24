@@ -17,13 +17,16 @@ var id := ""
 var station_name := ""
 var kind := "passenger"          # "passenger" | "freight"
 var s_stop := 0.0                # arc length of the ideal stopping point
-var zone_half := 4.0             # stop zone half-width (metres)
+var zone_half := 5.0             # stop zone half-width (metres) — a forgiving band
 var dwell_needed := 1.2          # seconds nearly-stopped before it counts
 var stop_speed := 0.2            # below this speed counts as stopped
 var destinations: Array = []     # other passenger station ids (for boarding)
 
 var waiting_pax := 0
 var cargo_demand := 0
+## Per-visit micro-task state (reset whenever the train re-approaches).
+var task_done := false
+var saluted := false
 
 var pax_regen_per := 12.0        # seconds per arriving passenger
 var cargo_regen_per := 10.0      # seconds per arriving crate
@@ -44,9 +47,9 @@ func setup_initial(rng: RandomNumberGenerator) -> void:
 
 
 static func grade_for(err_abs: float) -> String:
-	if err_abs <= 1.2:
+	if err_abs <= 2.0:
 		return "perfect"
-	if err_abs <= 3.0:
+	if err_abs <= 4.0:
 		return "good"
 	return "ok"
 
@@ -66,6 +69,8 @@ func tick(train_s: float, train_v: float, dt: float, train: Dictionary, ctx: Dic
 			_resolved = false
 			_passed_no_stop = false
 			_dwell = 0.0
+			task_done = false
+			saluted = false
 		if train_v > stop_speed * 2.5:
 			_passed_no_stop = true
 		elif train_v <= stop_speed:

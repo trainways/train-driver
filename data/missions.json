@@ -1,0 +1,10 @@
+{
+  "reward_per_unit": 6,
+  "completion_bonus": 15,
+  "target_lo": 2,
+  "target_hi": 4,
+  "kinds": [
+    "passengers",
+    "cargo"
+  ]
+}

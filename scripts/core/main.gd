@@ -1,18 +1,18 @@
 ## main.gd — assembles the world and orchestrates every frame.
 ##
 ## Owns the game loop ordering deliberately: inputs -> train simulation ->
-## station logic -> camera -> economy/HUD/save. Nothing else runs per-frame
-## logic on its own, which keeps behaviour deterministic and testable.
+## station logic -> missions/scoring -> cinematic director -> camera ->
+## HUD/save. Nothing else runs per-frame logic on its own.
 extends Node3D
 
 
 const LINE_PATH := "res://data/line.json"
 const LOCO_PATH := "res://data/locomotives.json"
 const ECON_PATH := "res://data/economy.json"
+const MISSIONS_PATH := "res://data/missions.json"
 
 ## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
-## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour
-## (same idea as Little Railway Worlds' primitive vegetation).
+## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
 const PROP_KINDS := {
 	"trees": {"model": "res://assets/models/prop_tree/model.glb", "fit": 5.5, "axis": 1, "tint": [0.30, 0.60, 0.28]},
 	"rocks": {"model": "res://assets/models/prop_rock/model.glb", "fit": 2.2, "axis": -1, "tint": [0.52, 0.53, 0.56]},
@@ -20,32 +20,50 @@ const PROP_KINDS := {
 	"lamp": {"model": "res://assets/models/prop_lamp/model.glb", "fit": 3.4, "axis": 1, "tint": [0.22, 0.24, 0.28]},
 }
 const BUILDING_FIT := {"building_shop": 7.0, "building_cottage": 5.5}
+const POWER_WORD := {"steam": "STEAM", "diesel": "DIESEL", "electric": "POWER"}
 
 const HINTS := [
-	"Hold the GREEN GAS pedal (or W) to roll out of the station!",
-	"Ease off early — BRAKE (or S) slows you down. Aim to stop on the WHITE LINE beside the platform!",
-	"Nicely done! People and crates pay coins — deliver them around the line.",
-	"Spend your coins in the SHOP: new paints, extra coaches and Rosie the pink diesel!",
+	"Hold the GREEN %s pedal (or W) to roll out of the station!",
+	"Ease off early — BRAKE (or S) slows you down. Stop inside the WHITE BAND beside the platform!",
+	"Nicely done! People and crates pay coins — and contracts pay bonus coins.",
+	"New contracts appear top-right — pick the run that suits your train.",
+	"Spend your coins in the SHOP: new paints, extra coaches and new engines!",
 ]
+
+const FLYOVER_TIME := 3.5
 
 var line_json: Dictionary = {}
 var loco_json: Dictionary = {}
 var econ_json: Dictionary = {}
+var missions_json: Dictionary = {}
 
 var curve: LineCurve
 var economy: Economy
 var train: Train
 var camera: ChaseCamera
 var hud: HUD
+var intro: IntroScreen
+var audio: AudioSynth
+var missions: MissionTracker
+var scoring := Scoring.new()
+var director := CinematicDirector.new()
 
-var _stations: Array = []       # [{logic: StationLogic, node: Station}]
+var _stations: Array = []       # [{logic, node, meta}]
 var _station_by_id := {}
+var _station_side := {}
 var _rng := RandomNumberGenerator.new()
 var _btn_gas := false
 var _btn_brake := false
 var _hud_t := 0.0
 var _hint_idx := 0
 var _moved_flag := false
+var _intro_active := true
+var _fly_t := -1.0
+var _fly_from := Vector3.INF
+var _rank_idx := 0
+var _task_taps := 0
+var _task_needed := 1
+var _task_station: StationLogic = null
 
 
 func _ready() -> void:
@@ -57,14 +75,18 @@ func _ready() -> void:
 	_build_economy_and_train()
 	_build_ui()
 	get_tree().set_auto_accept_quit(false)
-	train.step(0.0)  # Place the consist before the first frame.
-	hud.set_hint(HINTS[0])
+	train.step(0.0)
+	camera.mode = ChaseCamera.Mode.ORBIT
+	intro.setup(loco_json.get("locomotives", []), economy.unlocked_locos, economy.locomotive)
+	intro.set_accent(economy.livery_color(economy.livery))
+	intro.refresh()
 
 
 func _load_data() -> void:
 	line_json = _load_json(LINE_PATH, {})
 	loco_json = _load_json(LOCO_PATH, {"locomotives": [], "cars": []})
 	econ_json = _load_json(ECON_PATH, {})
+	missions_json = _load_json(MISSIONS_PATH, {})
 	var pts: Array = line_json.get("curve", {}).get("points", [])
 	curve = LineCurve.build(pts, bool(line_json.get("curve", {}).get("closed", true)), 0.5)
 
@@ -85,7 +107,6 @@ func _load_json(path: String, fallback: Dictionary) -> Dictionary:
 
 
 func _build_environment() -> void:
-	# Friendly afternoon sky, soft fog, no shadows (Surface Pro friendly).
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
@@ -127,6 +148,7 @@ func _build_track_and_stations() -> void:
 	track.name = "Track"
 	add_child(track)
 	track.build(curve)
+	director.loop_length = curve.length
 
 	var seed_base := int(line_json.get("scatter", {}).get("seed", 7))
 	var defs: Array = line_json.get("stations", [])
@@ -135,39 +157,62 @@ func _build_track_and_stations() -> void:
 		st.name = "Station_%d" % i
 		st.setup(defs[i], curve, i, seed_base)
 		add_child(st)
-		_stations.append({"logic": st.logic, "node": st})
+		var fr := curve.frame_at(st.logic.s_stop)
+		var meta := {
+			"id": st.logic.id,
+			"name": st.logic.station_name,
+			"kind": st.logic.kind,
+			"s_stop": st.logic.s_stop,
+			"side": int(defs[i].get("side", 1)),
+			"pos": fr["pos"],
+			"right": fr["right"],
+			"zone": st.logic.zone_half,
+		}
+		_stations.append({"logic": st.logic, "node": st, "meta": meta})
 		_station_by_id[st.logic.id] = st.logic
+		_station_side[st.logic.id] = int(defs[i].get("side", 1))
+
+	# Boarding picks a destination from every stop on the line.
+	var all_ids: Array = []
+	for st in _stations:
+		all_ids.append(st.logic.id)
+	for st in _stations:
+		st.logic.destinations = all_ids.duplicate()
 
 
 func _build_scenery() -> void:
 	var keep_out: Array = []
 	for st in _stations:
-		var fr := curve.frame_at(st.logic.s_stop)
-		keep_out.append({"pos": fr.pos, "radius": 15.0})
+		keep_out.append({"pos": st.meta.pos, "radius": 15.0})
 
-	# Explicit buildings from data.
+	# Buildings sit beside stations (data: station + along + side + back),
+	# never on the railway.
 	for b in line_json.get("buildings", []):
 		var model_name := String(b.get("model", ""))
 		var path := "res://assets/models/%s/model.glb" % model_name
-		if not ResourceLoader.exists(path):
+		var st_meta: StationLogic = _station_by_id.get(String(b.get("station", "")))
+		if st_meta == null or not ResourceLoader.exists(path):
 			continue
 		var packed: PackedScene = load(path)
 		if packed == null:
 			continue
 		var inst := packed.instantiate() as Node3D
-		ModelUtil.fit_and_place(inst, float(BUILDING_FIT.get(model_name, 6.0)), float(b.get("rot_y", 0.0)))
-		var pos: Vector3 = _vec3(b.get("pos", [0, 0, 0]))
+		ModelUtil.fit_and_place(inst, float(BUILDING_FIT.get(model_name, 6.0)), float(b.get("rot_offset", 0.0)))
+		var fr := curve.frame_at(float(st_meta.s_stop) + float(b.get("along", 0.0)))
+		var side := float(b.get("side", _station_side.get(String(b.get("station", "")), 1)))
+		var pos: Vector3 = (fr["pos"] as Vector3) + (fr["right"] as Vector3) * side * float(b.get("back", 10.0))
 		inst.position += pos
-		var jitter := float(b.get("scale", 1.0))
-		if jitter != 1.0:
-			inst.scale *= jitter
+		var to_track := (fr["pos"] as Vector3) - pos
+		to_track.y = 0.0
+		if to_track.length_squared() > 1e-6:
+			inst.rotation.y = atan2(-to_track.x, -to_track.z) + float(b.get("rot_offset", 0.0))
 		add_child(inst)
 		keep_out.append({"pos": pos, "radius": 9.0})
 
-	# Villagers waiting around the stations.
+	# Villagers waiting on platforms.
 	for n in line_json.get("npcs", []):
-		var logic: StationLogic = _station_by_id.get(String(n.get("station", "")))
-		if logic == null:
+		var st_meta2: Dictionary = _station_meta_by_id(String(n.get("station", "")))
+		if st_meta2.is_empty():
 			continue
 		var path2 := "res://assets/models/%s/model.glb" % String(n.get("model", "npc_villager"))
 		if not ResourceLoader.exists(path2):
@@ -177,8 +222,14 @@ func _build_scenery() -> void:
 			continue
 		var inst2 := packed2.instantiate() as Node3D
 		ModelUtil.fit_and_place(inst2, 1.7, 0.0, 1)
-		var fr := curve.frame_at(logic.s_stop)
-		inst2.position += (fr["pos"] as Vector3) + _vec3(n.get("offset", [0, 0, 0]))
+		var fr2 := curve.frame_at(float(st_meta2.s_stop) + float(n.get("along", 0.0)))
+		var side2 := float(_station_side.get(String(n.get("station", "")), 1))
+		var p2: Vector3 = (fr2["pos"] as Vector3) + (fr2["right"] as Vector3) * side2 * float(n.get("lateral", 3.2))
+		inst2.position += p2
+		var to_track2 := (fr2["pos"] as Vector3) - p2
+		to_track2.y = 0.0
+		if to_track2.length_squared() > 1e-6:
+			inst2.rotation.y = atan2(-to_track2.x, -to_track2.z)
 		add_child(inst2)
 		ModelUtil.play_idle(inst2)
 
@@ -207,22 +258,34 @@ func _build_scenery() -> void:
 		add_child(pinv)
 
 
+func _station_meta_by_id(id: String) -> Dictionary:
+	for st in _stations:
+		if String(st.meta.id) == id:
+			return st.meta
+	return {}
+
+
 func _build_economy_and_train() -> void:
 	economy = Economy.new()
 	economy.name = "Economy"
 	add_child(economy)
 	economy.configure(econ_json, loco_json)
+	economy.changed.connect(_apply_accent)
 
 	train = Train.new()
 	train.name = "Train"
 	add_child(train)
-	var plan := economy.consist_plan()
-	train.setup(curve, plan, loco_json.get("cars", []), loco_json, economy.livery_color(economy.livery))
-	# Start parked a little before Puffington Central so the player makes
-	# the very first stop themselves.
-	var first: StationLogic = _stations[0].logic if !_stations.is_empty() else null
-	if first != null:
-		train.sim.s = fposmod(first.s_stop - 8.0, curve.length)
+	train.curve = curve
+	_rebuild_consist()
+	var first: Dictionary = _stations[0].meta if !_stations.is_empty() else {}
+	if not first.is_empty():
+		train.sim.s = fposmod(float(first.s_stop) - 8.0, curve.length)
+
+	missions = MissionTracker.new()
+	var st_list: Array = []
+	for st in _stations:
+		st_list.append({"id": st.meta.id, "name": st.meta.name, "kind": st.meta.kind})
+	missions.setup(st_list, missions_json, _rng)
 
 
 func _build_ui() -> void:
@@ -243,13 +306,27 @@ func _build_ui() -> void:
 	hud.shop_toggled.connect(_on_shop_toggled)
 	hud.shop_close_requested.connect(func() -> void: hud.close_shop())
 	hud.shop_action.connect(_on_shop_action)
+	hud.station_task_pressed.connect(_on_task_pressed)
+	hud.contract_chosen.connect(_on_contract_chosen)
+	_set_pedal_label()
+
+	intro = IntroScreen.new()
+	intro.name = "Intro"
+	add_child(intro)
+	intro.select_pressed.connect(_on_intro_select)
+	intro.start_pressed.connect(_start_game)
+
+	audio = AudioSynth.new()
+	audio.name = "Audio"
+	add_child(audio)
 
 
 func _process(delta: float) -> void:
 	var d := minf(delta, 0.05)
 
-	var gas := _btn_gas or Input.is_action_pressed("gas")
-	var brake := _btn_brake or Input.is_action_pressed("brake")
+	var cinematic := _intro_active or _fly_t >= 0.0
+	var gas := (not cinematic) and (_btn_gas or Input.is_action_pressed("gas"))
+	var brake := (not cinematic) and (_btn_brake or Input.is_action_pressed("brake"))
 	train.set_gas(gas and not brake)
 	train.set_brake(brake)
 	train.step(d)
@@ -259,7 +336,14 @@ func _process(delta: float) -> void:
 		_advance_hint(1)
 
 	_tick_stations(d)
-	camera.follow(train.head(), d)
+
+	var override: Dictionary = {}
+	if _fly_t >= 0.0:
+		override = _flyover_override(d)
+	elif not _intro_active:
+		override = director.update(train.sim.s, train.sim.v, d, _director_stations(), train.head().global_position)
+	camera.follow(train.head(), d, override)
+
 	economy.tick_save(d)
 
 	_hud_t += d
@@ -268,10 +352,30 @@ func _process(delta: float) -> void:
 		_update_hud()
 
 
+func _director_stations() -> Array:
+	var out: Array = []
+	for st in _stations:
+		out.append(st.meta)
+	return out
+
+
+func _flyover_override(d: float) -> Dictionary:
+	_fly_t += d
+	var k := clampf(_fly_t / FLYOVER_TIME, 0.0, 1.0)
+	k = k * k * (3.0 - 2.0 * k)
+	var head := train.head()
+	var fwd := -head.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var chase_pos := head.global_position - fwd * 11.0 + Vector3.UP * 5.5
+	var pos := _fly_from.lerp(chase_pos, k)
+	if k >= 1.0:
+		_fly_t = -1.0
+		camera.mode = ChaseCamera.Mode.CHASE
+	return {"pos": pos, "focus": head.global_position + Vector3.UP * 1.5}
+
+
 func _tick_stations(dt: float) -> void:
-	var onboard_total := 0
-	for k in train.state.pax:
-		onboard_total += int(train.state.pax[k])
 	var ctx := {
 		"fares": econ_json.get("fares", {}),
 		"pax_cap": train.pax_cap,
@@ -279,63 +383,133 @@ func _tick_stations(dt: float) -> void:
 		"rng": _rng,
 		"loop_length": curve.length,
 	}
+	var stopped: StationLogic = null
 	for st in _stations:
 		var ev: Variant = st.logic.tick(train.sim.s, train.sim.v, dt, train.state, ctx)
+		var queue_count: int = int(st.logic.waiting_pax) if String(st.logic.kind) == "passenger" else int(st.logic.cargo_demand)
+		st.node.sync_queue(queue_count)
 		if ev != null:
 			_handle_station_event(ev)
+		var dl := absf(LineCurve.wrapped_delta(train.sim.s, st.logic.s_stop, curve.length))
+		if dl <= st.logic.zone_half and train.sim.v <= st.logic.stop_speed:
+			stopped = st.logic
+	_apply_task(stopped)
+
+
+func _apply_task(stopped: StationLogic) -> void:
+	if stopped == null or stopped.task_done:
+		if _task_station != null:
+			_task_station = null
+			_task_taps = 0
+			hud.set_station_task("")
+		return
+	if stopped != _task_station:
+		_task_station = stopped
+		_task_taps = 0
+		if stopped.kind == "passenger":
+			_task_needed = 1
+			hud.set_station_task("PUNCH TICKETS +4")
+		else:
+			_task_needed = clampi(int(train.state.cargo), 1, 4)
+			hud.set_station_task("SECURE CRATES +2 x%d" % _task_needed)
+
+
+func _on_task_pressed() -> void:
+	if _task_station == null:
+		return
+	_task_taps += 1
+	economy.add_coins(2)
+	scoring.add_task_points()
+	audio.play("tap")
+	if _task_taps >= _task_needed:
+		_task_station.task_done = true
+		_task_taps = 0
+		hud.set_station_task("")
+		hud.toast("Task done at %s! +%d coins" % [_task_station.station_name, 2 * _task_needed], Color(0.7, 1.0, 0.7))
+		audio.play("chime")
 
 
 func _handle_station_event(ev: Dictionary) -> void:
+	director.notify_event(ev)
 	match String(ev.get("type", "")):
 		"resolved":
 			_advance_hint(2)
+			var grade := String(ev.get("grade", "ok"))
+			var pts := scoring.register_stop(grade)
 			var coins := int(ev.get("coins", 0))
 			if coins > 0:
 				economy.add_coins(coins)
 				economy.add_delivery()
 				_advance_hint(3)
-			var grade := String(ev.get("grade", "ok"))
-			var delivered := int(ev.get("delivered_pax", 0)) + int(ev.get("delivered_cargo", 0))
-			var msg := "%s stop!" % grade.capitalize()
+				if grade != "ok":
+					audio.play("ding")
+			var msg := "%s stop! +%d pts" % [grade.capitalize(), pts]
 			if coins > 0:
 				msg += "  +%d coins" % coins
+			var delivered := int(ev.get("delivered_pax", 0)) + int(ev.get("delivered_cargo", 0))
 			if delivered > 0:
 				msg += "  (%d delivered)" % delivered
-			var boarded := int(ev.get("boarded", 0))
-			if boarded > 0:
-				msg += "  %d aboard" % boarded
-			elif int(ev.get("loaded", 0)) > 0:
-				msg += "  %d crates loaded" % int(ev.get("loaded", 0))
-			var color := Color.WHITE
-			match grade:
-				"perfect":
-					color = Color(1.0, 0.9, 0.3)
-				"good":
-					color = Color(0.6, 1.0, 0.6)
-			hud.toast(msg, color)
-		"missed":
+			if int(ev.get("boarded", 0)) > 0:
+				msg += "  %d aboard" % int(ev.get("boarded", 0))
+			hud.toast(msg, Color(1.0, 0.9, 0.3) if grade == "perfect" else Color(0.6, 1.0, 0.6))
+			if scoring.streak >= 2:
+				hud.toast("Stop streak x%d!" % scoring.streak, Color(1.0, 0.75, 0.3))
 			var sid := String(ev.get("station", ""))
-			var logic: StationLogic = _station_by_id.get(sid)
+			var comp: Variant = missions.on_delivery(sid, int(ev.get("delivered_pax", 0)), int(ev.get("delivered_cargo", 0)))
+			if comp != null:
+				economy.add_coins(int(comp.coins))
+				scoring.add_contract_points(int(comp.points))
+				hud.toast("%s +%d coins" % [String(comp.text), int(comp.coins)], Color(1.0, 0.95, 0.6))
+				audio.play("chime")
+				_advance_hint(4)
+			_check_rank()
+		"missed":
+			scoring.register_miss()
+			audio.play("sad")
+			var sid2 := String(ev.get("station", ""))
+			var logic: StationLogic = _station_by_id.get(sid2)
 			var nm := logic.station_name if logic != null else "the stop"
-			hud.toast("Missed %s — stop on the white line!" % nm, Color(0.85, 0.85, 0.9))
+			hud.toast("Missed %s — stop in the white band!" % nm, Color(0.85, 0.85, 0.9))
+
+
+func _check_rank() -> void:
+	var idx := scoring.rank_index()
+	if idx > _rank_idx:
+		_rank_idx = idx
+		hud.toast("Rank up: %s!" % scoring.rank_name(), Color(0.8, 0.9, 1.0))
+		audio.play("chime")
 
 
 func _update_hud() -> void:
 	var onboard := 0
 	for k in train.state.pax:
 		onboard += int(train.state.pax[k])
-	# Next station ahead along the direction of travel.
 	var next_name := "—"
 	var next_dist := 0
 	var best := INF
 	for st in _stations:
-		var dl := LineCurve.wrapped_delta(train.sim.s, st.logic.s_stop, curve.length)
+		var dl := LineCurve.wrapped_delta(train.sim.s, float(st.meta.s_stop), curve.length)
 		if dl > 0.5 and dl < best:
 			best = dl
-			next_name = st.logic.station_name
+			next_name = String(st.meta.name)
 			next_dist = int(round(dl))
+	# Manifest: where the people on board want to go.
+	var manifest := ""
+	if not train.state.pax.is_empty():
+		var counts: Array = []
+		for k in train.state.pax:
+			counts.append([String(k), int(train.state.pax[k])])
+		counts.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
+		var parts: Array = []
+		for c in counts.slice(0, 3):
+			parts.append("%s %d" % [missions.station_name(String(c[0])), int(c[1])])
+		manifest = "On board for: " + " · ".join(parts)
 	hud.update({
 		"coins": economy.coins,
+		"score": scoring.score,
+		"rank": scoring.rank_name(),
+		"mission": missions.progress_text(),
+		"manifest": manifest,
 		"deliveries": economy.deliveries,
 		"pax": onboard,
 		"pax_cap": train.pax_cap,
@@ -345,12 +519,34 @@ func _update_hud() -> void:
 		"next_dist": next_dist,
 		"kmh": int(round(train.sim.kmh())),
 	})
+	if missions.offered.size() == 2 and not _intro_active:
+		hud.set_contracts(missions.offer_text(0), missions.offer_text(1))
+	else:
+		hud.set_contracts("", "")
 	if hud.is_shop_open():
-		hud.refresh_shop(_shop_rows())
+		hud.refresh_shop(ShopBuilder.build(economy, loco_json, econ_json))
+
+
+func _on_contract_chosen(index: int) -> void:
+	missions.choose(index)
+	hud.set_contracts("", "")
+	hud.toast("Contract accepted: %s" % missions.progress_text(), Color(1.0, 0.95, 0.6))
+	audio.play("chime")
+	_advance_hint(3)
 
 
 func _on_whistle() -> void:
 	train.play_whistle()
+	audio.whistle(train.power)
+	# A salute from a stopped platform earns a wave back.
+	for st in _stations:
+		var dl := absf(LineCurve.wrapped_delta(train.sim.s, float(st.meta.s_stop), curve.length))
+		if dl <= st.logic.zone_half and train.sim.v <= st.logic.stop_speed and not st.logic.saluted:
+			st.logic.saluted = true
+			economy.add_coins(2)
+			hud.toast("The stationmaster waves back! +2 coins", Color(1.0, 0.95, 0.6))
+			audio.play("chime")
+			break
 
 
 func _on_camera() -> void:
@@ -360,21 +556,19 @@ func _on_camera() -> void:
 func _on_shop_toggled() -> void:
 	hud.toggle_shop()
 	if hud.is_shop_open():
-		_advance_hint(4)
+		_advance_hint(5)
 
 
 func _on_shop_action(action_id: String) -> void:
 	var ok := false
 	var msg := ""
 	if action_id.begins_with("livery:"):
-		var lid := action_id.get_slice(":", 1)
-		ok = economy.buy_livery(lid)
-		msg = "Wearing the %s paintjob!" if ok else "Not enough coins…"
+		ok = economy.buy_livery(action_id.get_slice(":", 1))
+		msg = "Paintjob applied!" if ok else "Not enough coins…"
 	elif action_id.begins_with("loco:"):
-		var loco_id := action_id.get_slice(":", 1)
-		ok = economy.buy_locomotive(loco_id)
+		ok = economy.buy_locomotive(action_id.get_slice(":", 1))
 		if ok:
-			var def := economy.loco_def(loco_id)
+			var def := economy.loco_def(action_id.get_slice(":", 1))
 			msg = "%s takes the lead!" % String(def.get("name", "Engine"))
 		else:
 			msg = "Not enough coins…"
@@ -386,9 +580,30 @@ func _on_shop_action(action_id: String) -> void:
 		msg = "New freight wagon coupled on!" if ok else "Not enough coins…"
 	if ok:
 		_rebuild_consist()
+		_set_pedal_label()
 	hud.toast(msg, Color(1.0, 0.95, 0.6) if ok else Color(0.9, 0.6, 0.6))
 	if hud.is_shop_open():
-		hud.refresh_shop(_shop_rows())
+		hud.refresh_shop(ShopBuilder.build(economy, loco_json, econ_json))
+
+
+func _on_intro_select(id: String) -> void:
+	economy.locomotive = id
+	_rebuild_consist()
+	_set_pedal_label()
+	intro.refresh()
+
+
+func _start_game() -> void:
+	_intro_active = false
+	intro.hide_screen()
+	var head := train.head()
+	var fwd := -head.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	_fly_from = head.global_position + Vector3.UP * 55.0 - fwd * 50.0
+	_fly_t = 0.0
+	if _hint_idx == 0:
+		hud.set_hint(HINTS[0] % String(POWER_WORD.get(train.power, "STEAM")))
 
 
 func _rebuild_consist() -> void:
@@ -396,62 +611,31 @@ func _rebuild_consist() -> void:
 	train.rebuild(plan, loco_json.get("cars", []), loco_json, economy.livery_color(economy.livery))
 
 
-func _shop_rows() -> Array:
-	var rows: Array = []
-	for l in econ_json.get("liveries", []):
-		var lid := String(l.get("id", ""))
-		if lid == "classic":
-			continue
-		var owned := lid in economy.unlocked_liveries
-		var equipped := economy.livery == lid
-		var cost := int(l.get("cost", 0))
-		rows.append({
-			"label": "%s paintjob" % String(l.get("name", lid)),
-			"sub": "" if owned else "%d coins" % cost,
-			"button": "ON" if equipped else ("WEAR" if owned else "BUY"),
-			"enabled": equipped or owned or economy.coins >= cost,
-			"action": "livery:" + lid,
-		})
-	for def in loco_json.get("locomotives", []):
-		var cost2 := int(def.get("cost", 0))
-		if cost2 <= 0:
-			continue
-		var did := String(def.get("id", ""))
-		var owned2 := did in economy.unlocked_locos
-		var driving := economy.locomotive == did
-		rows.append({
-			"label": String(def.get("name", did)),
-			"sub": String(def.get("description", "")) if not owned2 else "",
-			"button": "DRIVING" if driving else ("SELECT" if owned2 else "BUY %d" % cost2),
-			"enabled": driving or owned2 or economy.coins >= cost2,
-			"action": "loco:" + did,
-		})
-	if economy.can_buy_carriage():
-		rows.append({
-			"label": "Extra passenger coach",
-			"sub": "+8 seats",
-			"button": "BUY %d" % economy.carriage_cost(),
-			"enabled": economy.coins >= economy.carriage_cost(),
-			"action": "carriage",
-		})
-	if economy.can_buy_wagon():
-		rows.append({
-			"label": "Extra freight wagon",
-			"sub": "+6 cargo slots",
-			"button": "BUY %d" % economy.wagon_cost(),
-			"enabled": economy.coins >= economy.wagon_cost(),
-			"action": "wagon",
-		})
-	return rows
+func _set_pedal_label() -> void:
+	var word := String(POWER_WORD.get(train.power, "STEAM"))
+	hud.set_pedal_label(word)
+	if _hint_idx == 0:
+		hud.set_hint(HINTS[0] % word)
+
+
+func _apply_accent() -> void:
+	var c := economy.livery_color(economy.livery)
+	hud.set_accent(c)
+	intro.set_accent(c)
 
 
 func _advance_hint(idx: int) -> void:
 	if idx > _hint_idx:
 		_hint_idx = idx
-		hud.set_hint("" if _hint_idx >= HINTS.size() else HINTS[_hint_idx])
+		var text := "" if _hint_idx >= HINTS.size() else String(HINTS[_hint_idx])
+		if "%" in text:
+			text = text % String(POWER_WORD.get(train.power, "STEAM"))
+		hud.set_hint(text)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _intro_active:
+		return
 	if event.is_action_pressed("whistle"):
 		_on_whistle()
 		get_viewport().set_input_as_handled()
@@ -467,9 +651,3 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_EXIT_TREE:
 		if economy != null:
 			economy.save_game()
-
-
-static func _vec3(a: Variant) -> Vector3:
-	if a is Array and a.size() >= 3:
-		return Vector3(float(a[0]), float(a[1]), float(a[2]))
-	return Vector3.ZERO

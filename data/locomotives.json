@@ -16,7 +16,8 @@
       "max_speed": 9.0,
       "acceleration": 2.4,
       "brake_force": 6.0,
-      "cost": 0
+      "cost": 0,
+      "power": "steam"
     },
     {
       "id": "rosie",
@@ -29,7 +30,20 @@
       "max_speed": 13.0,
       "acceleration": 3.4,
       "brake_force": 7.5,
-      "cost": 300
+      "cost": 300,
+      "power": "diesel"
+    },
+    {
+      "id": "volta",
+      "name": "Volta",
+      "description": "A silent electric tram-loco. No coal, no noise \u2014 just speed.",
+      "model": "",
+      "power": "electric",
+      "fit_length": 5.0,
+      "max_speed": 11.0,
+      "acceleration": 3.8,
+      "brake_force": 7.0,
+      "cost": 500
     }
   ],
   "cars": [

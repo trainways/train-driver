@@ -16,6 +16,8 @@ signal camera_pressed
 signal shop_toggled
 signal shop_action(action_id: String)
 signal shop_close_requested
+signal station_task_pressed
+signal contract_chosen(index: int)
 
 
 const BTN_GREEN := Color(0.25, 0.62, 0.3)
@@ -25,6 +27,9 @@ const BTN_STEEL := Color(0.3, 0.34, 0.42)
 var _coins_label: Label
 var _stats_label: Label
 var _next_label: Label
+var _mission_label: Label
+var _manifest_label: Label
+var _panel_sb: StyleBoxFlat
 var _speed_label: Label
 var _hint_label: Label
 var _toast_box: VBoxContainer
@@ -33,6 +38,10 @@ var _brake_btn: Button
 var _shop_panel: PanelContainer
 var _shop_rows: VBoxContainer
 var _shop_title: Label
+var _task_btn: Button
+var _contract_box: VBoxContainer
+var _contract_buttons: Array = []
+var _score_label: Label
 
 var _last_gas := false
 var _last_brake := false
@@ -52,6 +61,7 @@ func _ready() -> void:
 	_build_top_left(root)
 	_build_pedals(root)
 	_build_side_buttons(root)
+	_build_context_controls(root)
 	_build_speed_and_hint(root)
 	_build_toasts(root)
 	_build_shop(root)
@@ -60,11 +70,28 @@ func _ready() -> void:
 func _build_top_left(root: Control) -> void:
 	var panel := PanelContainer.new()
 	root.add_child(panel)
+	var panel_sb := StyleBoxFlat.new()
+	panel_sb.bg_color = Color(0.15, 0.17, 0.21, 0.88)
+	panel_sb.corner_radius_top_left = 14
+	panel_sb.corner_radius_top_right = 14
+	panel_sb.corner_radius_bottom_left = 14
+	panel_sb.corner_radius_bottom_right = 14
+	panel_sb.border_width_bottom = 6
+	panel_sb.border_color = Color.WHITE
+	panel_sb.content_margin_left = 18.0
+	panel_sb.content_margin_right = 18.0
+	panel_sb.content_margin_top = 12.0
+	panel_sb.content_margin_bottom = 12.0
+	panel.add_theme_stylebox_override("panel", panel_sb)
+	_panel_sb = panel_sb
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	panel.add_child(box)
 	_coins_label = _make_label(box, "Coins: 0", 34, Color(1.0, 0.85, 0.3))
+	_score_label = _make_label(box, "Score 0 · Driver", 26, Color(0.9, 0.92, 1.0))
+	_mission_label = _make_label(box, "", 24, Color(0.85, 0.95, 0.8))
 	_stats_label = _make_label(box, "Deliveries: 0", 26, Color.WHITE)
+	_manifest_label = _make_label(box, "", 22, Color(0.75, 0.85, 0.95))
 	_next_label = _make_label(box, "Next: —", 26, Color(0.8, 0.95, 1.0))
 	_place_rect(panel, Vector2(0, 0), panel.get_combined_minimum_size(), Vector2(16, 16))
 
@@ -74,7 +101,7 @@ func _build_pedals(root: Control) -> void:
 	box.add_theme_constant_override("separation", 18)
 	root.add_child(box)
 
-	_gas_btn = _make_button(box, "GAS", BTN_GREEN, Vector2(170, 170), 40)
+	_gas_btn = _make_button(box, "STEAM", BTN_GREEN, Vector2(200, 170), 34)
 	_gas_btn.button_down.connect(func() -> void: gas_down.emit())
 	_gas_btn.button_up.connect(func() -> void: gas_up.emit())
 	_brake_btn = _make_button(box, "BRAKE", BTN_RED, Vector2(170, 170), 34)
@@ -94,6 +121,53 @@ func _build_side_buttons(root: Control) -> void:
 	var shop := _make_button(box, "SHOP", BTN_STEEL, Vector2(110, 110), 26)
 	shop.pressed.connect(func() -> void: shop_toggled.emit())
 	_place_rect(box, Vector2(0, 1), box.get_combined_minimum_size(), Vector2(20, 20))
+
+
+func _build_context_controls(root: Control) -> void:
+	# Contextual station-task button, above the side buttons.
+	_task_btn = _make_button(root, "TASK", BTN_STEEL, Vector2(340, 72), 26)
+	_task_btn.visible = false
+	_task_btn.pressed.connect(func() -> void: station_task_pressed.emit())
+	_place_rect(_task_btn, Vector2(0, 1), Vector2(340, 72), Vector2(20, 150))
+
+	# Contract picker, top-right (hidden until a pair is offered).
+	_contract_box = VBoxContainer.new()
+	_contract_box.add_theme_constant_override("separation", 8)
+	_contract_box.visible = false
+	root.add_child(_contract_box)
+	var title := _make_label(_contract_box, "Contracts — pick one:", 24, Color(1.0, 0.9, 0.5))
+	for i in range(2):
+		var b := _make_button(_contract_box, "", BTN_STEEL, Vector2(430, 64), 22)
+		var idx := i
+		b.pressed.connect(func() -> void: contract_chosen.emit(idx))
+		_contract_buttons.append(b)
+	_place_rect(_contract_box, Vector2(1, 0), _contract_box.get_combined_minimum_size(), Vector2(16, 16))
+
+
+## Pedal label follows the chosen engine's power type.
+func set_pedal_label(text: String) -> void:
+	if _gas_btn != null:
+		_gas_btn.text = text
+
+
+## Show (non-empty) or hide the contextual station-task button.
+func set_station_task(text: String) -> void:
+	if _task_btn == null:
+		return
+	_task_btn.visible = text != ""
+	if text != "":
+		_task_btn.text = text
+
+
+## Show (non-empty) or hide the two contract choice buttons.
+func set_contracts(a: String, b: String) -> void:
+	if _contract_box == null:
+		return
+	var show := a != "" and b != ""
+	_contract_box.visible = show
+	if show:
+		(_contract_buttons[0] as Button).text = a
+		(_contract_buttons[1] as Button).text = b
 
 
 func _build_speed_and_hint(root: Control) -> void:
@@ -129,8 +203,8 @@ func _build_toasts(root: Control) -> void:
 	_toast_box.anchor_bottom = 0.0
 	_toast_box.offset_left = -320
 	_toast_box.offset_right = 320
-	_toast_box.offset_top = 200
-	_toast_box.offset_bottom = 530
+	_toast_box.offset_top = 320
+	_toast_box.offset_bottom = 650
 	_toast_box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_toast_box)
@@ -258,13 +332,24 @@ func toast(text: String, color := Color.WHITE) -> void:
 
 func update(payload: Dictionary) -> void:
 	_coins_label.text = "Coins: %d" % int(payload.get("coins", 0))
+	_score_label.text = "Score %d · %s" % [int(payload.get("score", 0)), String(payload.get("rank", "Driver"))]
+	_mission_label.text = String(payload.get("mission", ""))
 	_stats_label.text = "Deliveries: %d    On board: %d/%d people, %d/%d cargo" % [
 		int(payload.get("deliveries", 0)),
 		int(payload.get("pax", 0)), int(payload.get("pax_cap", 0)),
 		int(payload.get("cargo", 0)), int(payload.get("cargo_cap", 0)),
 	]
+	_manifest_label.text = String(payload.get("manifest", ""))
 	_next_label.text = "Next: %s — %d m" % [String(payload.get("next_name", "—")), int(payload.get("next_dist", 0))]
 	_speed_label.text = "%d km/h" % int(payload.get("kmh", 0))
+
+
+## UI accent follows the chosen train's livery so paintjobs feel everywhere.
+func set_accent(color: Color) -> void:
+	if _panel_sb != null:
+		_panel_sb.border_color = color
+	if _shop_title != null:
+		_shop_title.add_theme_color_override("font_color", color.lightened(0.3))
 
 
 ## Poll pedal buttons every frame so a lost focus never sticks a pedal down.

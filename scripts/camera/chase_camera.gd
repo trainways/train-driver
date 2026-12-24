@@ -10,23 +10,27 @@ extends Camera3D
 class_name ChaseCamera
 
 
-enum Mode { CHASE, CLOSE, TOP }
+enum Mode { CHASE, CLOSE, TOP, ORBIT }
 
 var mode := Mode.CHASE
 
 var _smooth_pos := Vector3.INF
 var _smooth_focus := Vector3.INF
 var _snapped := false
+var _orbit_a := 0.0
 
 
 func cycle_mode() -> Mode:
-	mode = (mode + 1) % 3 as Mode
+	# ORBIT is reserved for the intro screen; cycling stays in the three
+	# play modes.
+	mode = (mode % 3 + 1) % 3 as Mode
 	_snapped = false
 	return mode
 
 
 ## Called by Main every frame after the train has stepped.
-func follow(train: Node3D, delta: float) -> void:
+## `override` ({pos, focus}) from the cinematic director wins when present.
+func follow(train: Node3D, delta: float, override: Dictionary = {}) -> void:
 	var fwd := -train.global_basis.z
 	fwd.y = 0.0
 	if fwd.length_squared() < 1e-6:
@@ -36,16 +40,24 @@ func follow(train: Node3D, delta: float) -> void:
 
 	var desired_pos: Vector3
 	var desired_focus: Vector3
-	match mode:
-		Mode.CHASE:
-			desired_pos = pos - fwd * 11.0 + Vector3.UP * 5.5
-			desired_focus = pos + fwd * 4.0 + Vector3.UP * 1.2
-		Mode.CLOSE:
-			desired_pos = pos - fwd * 4.5 + Vector3.UP * 3.2
-			desired_focus = pos + fwd * 6.0 + Vector3.UP * 1.0
-		Mode.TOP:
-			desired_pos = pos + Vector3.UP * 34.0 - fwd * 0.75
-			desired_focus = pos
+	if not override.is_empty():
+		desired_pos = override.pos
+		desired_focus = override.focus
+	else:
+		match mode:
+			Mode.CHASE:
+				desired_pos = pos - fwd * 11.0 + Vector3.UP * 5.5
+				desired_focus = pos + fwd * 4.0 + Vector3.UP * 1.2
+			Mode.CLOSE:
+				desired_pos = pos - fwd * 4.5 + Vector3.UP * 3.2
+				desired_focus = pos + fwd * 6.0 + Vector3.UP * 1.0
+			Mode.TOP:
+				desired_pos = pos + Vector3.UP * 34.0 - fwd * 0.75
+				desired_focus = pos
+			Mode.ORBIT:
+				_orbit_a += delta * 0.35
+				desired_pos = pos + Vector3(cos(_orbit_a), 0.0, sin(_orbit_a)) * 13.0 + Vector3.UP * 6.0
+				desired_focus = pos + Vector3.UP * 1.5
 
 	if not _snapped:
 		_smooth_pos = desired_pos
@@ -74,4 +86,6 @@ func mode_name() -> String:
 			return "Chase"
 		Mode.CLOSE:
 			return "Close"
+		Mode.ORBIT:
+			return "Orbit"
 	return "Top"

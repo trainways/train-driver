@@ -49,14 +49,14 @@
     }
   ],
   "buildings": [
-    { "model": "building_shop", "pos": [-118.0, 0.0, -14.0], "rot_y": 1.2, "scale": 1.0 },
-    { "model": "building_cottage", "pos": [-70.0, 0.0, 52.0], "rot_y": -0.6, "scale": 1.0 },
-    { "model": "building_cottage", "pos": [86.0, 0.0, 62.0], "rot_y": 2.4, "scale": 0.9 }
+    { "model": "building_shop", "station": "central", "along": 14.0, "side": 1, "back": 11.0, "rot_offset": 0.0 },
+    { "model": "building_cottage", "station": "bramley", "along": -16.0, "side": -1, "back": 10.0, "rot_offset": 0.6 },
+    { "model": "building_cottage", "station": "moor", "along": 18.0, "side": 1, "back": 10.0, "rot_offset": -0.5 }
   ],
   "npcs": [
-    { "model": "npc_villager", "station": "central", "offset": [3.0, 0.0, 4.0] },
-    { "model": "npc_villager", "station": "bramley", "offset": [-3.5, 0.0, -3.0] },
-    { "model": "npc_villager", "station": "pit", "offset": [4.0, 0.0, 2.0] }
+    { "model": "npc_villager", "station": "central", "along": 5.0, "lateral": 3.2 },
+    { "model": "npc_villager", "station": "bramley", "along": -6.0, "lateral": 3.2 },
+    { "model": "npc_villager", "station": "pit", "along": 4.0, "lateral": 3.2 }
   ],
   "scatter": {
     "seed": 20261224,

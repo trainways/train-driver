@@ -63,10 +63,11 @@ func _build_visuals(curve: LineCurve, side: int, index: int) -> void:
 	_align_along(strip, tangent)
 	add_child(strip)
 
-	# White stop line across the ballast — the mark drivers aim for.
+	# White stop band across the ballast — wide enough that a near miss
+	# still feels fair (grading tolerances match the band).
 	var line := MeshInstance3D.new()
 	var lm := BoxMesh.new()
-	lm.size = Vector3(3.4, 0.03, 0.35)
+	lm.size = Vector3(3.4, 0.03, 2.6)
 	line.mesh = lm
 	line.position = track_pos + Vector3.UP * 0.1
 	line.material_override = _mat(Color(0.95, 0.95, 0.92), 0.5)
@@ -83,6 +84,55 @@ func _build_visuals(curve: LineCurve, side: int, index: int) -> void:
 		_build_station_building(behind, track_pos)
 	else:
 		_build_shelter(behind, tangent, index)
+	_build_queue(track_pos, platform_centre, tangent, side_vec)
+
+
+## Little waiting-passenger figures on the platform (count synced by Main).
+var _queue_figures: Array = []
+
+const _QUEUE_PALETTE := [
+	Color(0.85, 0.55, 0.3),
+	Color(0.3, 0.5, 0.8),
+	Color(0.5, 0.8, 0.4),
+	Color(0.9, 0.7, 0.2),
+]
+
+
+func _build_queue(track_pos: Vector3, platform_centre: Vector3, tangent: Vector3, side_vec: Vector3) -> void:
+	for i in range(4):
+		var fig := Node3D.new()
+		var body := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.16
+		bm.bottom_radius = 0.2
+		bm.height = 0.75
+		body.mesh = bm
+		body.position = Vector3.UP * 0.375
+		body.material_override = _mat(_QUEUE_PALETTE[i % _QUEUE_PALETTE.size()], 0.8)
+		fig.add_child(body)
+		var head := MeshInstance3D.new()
+		var hm := SphereMesh.new()
+		hm.radius = 0.16
+		hm.height = 0.32
+		head.mesh = hm
+		head.position = Vector3.UP * 0.92
+		head.material_override = _mat(Color(0.9, 0.75, 0.6), 0.7)
+		fig.add_child(head)
+		var p: Vector3 = platform_centre + tangent * ((float(i) - 1.5) * 1.8) + side_vec * 0.7
+		p.y = PLATFORM_HEIGHT
+		fig.position = p
+		var to_track := track_pos - p
+		to_track.y = 0.0
+		if to_track.length_squared() > 1e-6:
+			fig.rotation.y = atan2(-to_track.x, -to_track.z)
+		fig.visible = false
+		add_child(fig)
+		_queue_figures.append(fig)
+
+
+func sync_queue(count: int) -> void:
+	for i in range(_queue_figures.size()):
+		(_queue_figures[i] as Node3D).visible = i < count
 
 
 func _build_sign(pos: Vector3, tangent: Vector3) -> void:
