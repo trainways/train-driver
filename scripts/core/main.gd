@@ -11,6 +11,8 @@ const LOCO_PATH := "res://data/locomotives.json"
 const ECON_PATH := "res://data/economy.json"
 const MISSIONS_PATH := "res://data/missions.json"
 const TASKS_PATH := "res://data/tasks.json"
+const RAIL_PATH := "res://data/railway.json"
+const CAMPAIGN_PATH := "res://data/campaign.json"
 
 ## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
 ## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
@@ -21,7 +23,7 @@ const PROP_KINDS := {
 	"lamp": {"model": "res://assets/models/prop_lamp/model.glb", "fit": 3.4, "axis": 1, "tint": [0.22, 0.24, 0.28]},
 }
 const BUILDING_FIT := {"building_shop": 7.0, "building_cottage": 5.5}
-const POWER_WORD := {"steam": "STEAM", "diesel": "DIESEL", "electric": "POWER"}
+const POWER_WORD := {"steam": "STEAM", "diesel": "DIESEL", "electric": "POWER", "rocket": "ROCKET"}
 
 const HINTS := [
 	"Hold the GREEN %s pedal (or W) to roll out of the station!",
@@ -38,6 +40,11 @@ var loco_json: Dictionary = {}
 var econ_json: Dictionary = {}
 var missions_json: Dictionary = {}
 var tasks_json: Dictionary = {}
+var rail_json: Dictionary = {}
+var campaign_json: Dictionary = {}
+var campaign: Campaign
+var _map_overlay: MapOverlay
+var _map_open := false
 
 var curve: LineCurve
 var economy: Economy
@@ -73,6 +80,24 @@ var _showroom := Node3D.new()
 var _show_pivot := Node3D.new()
 var _show_model: Node3D = null
 
+# Rail network state: loop vs spur vs parked at the yard.
+var _mode := "loop"
+var _spur_curve: LineCurve = null
+var _spur_len := 0.0
+var _junction_s := 0.0
+var _junction_pos := Vector3.ZERO
+var _switch_aligned := false   # points default to the main line
+var _junction_latched := false
+var _prev_ahead := 1.0
+var _park_t := 0.0
+var _crossing_s := 0.0
+var _signals: Array = []       # [{node: RailSignal, s: float}]
+var _cross_lamps: Array = []
+var _lever: Node3D = null
+var _blink_t := 0.0
+var _points_toast_done := false
+var _yard_counted := false
+
 
 func _ready() -> void:
 	_rng.seed = 20261225
@@ -83,6 +108,7 @@ func _ready() -> void:
 	_build_track_and_stations()
 	_build_scenery()
 	_build_economy_and_train()
+	_build_rail()
 	_build_ui()
 	get_tree().set_auto_accept_quit(false)
 	train.step(0.0)
@@ -97,6 +123,8 @@ func _load_data() -> void:
 	econ_json = _load_json(ECON_PATH, {})
 	missions_json = _load_json(MISSIONS_PATH, {})
 	tasks_json = _load_json(TASKS_PATH, {})
+	rail_json = _load_json(RAIL_PATH, {})
+	campaign_json = _load_json(CAMPAIGN_PATH, {"missions": []})
 	var pts: Array = line_json.get("curve", {}).get("points", [])
 	curve = LineCurve.build(pts, bool(line_json.get("curve", {}).get("closed", true)), 0.5)
 
@@ -199,7 +227,7 @@ func _build_scenery() -> void:
 	# never on the railway.
 	for b in line_json.get("buildings", []):
 		var model_name := String(b.get("model", ""))
-		var path := "res://assets/models/%s/model.glb" % model_name
+		var path := ModelUtil.resolve_model(model_name)
 		var st_meta: StationLogic = _station_by_id.get(String(b.get("station", "")))
 		if st_meta == null or not ResourceLoader.exists(path):
 			continue
@@ -219,12 +247,14 @@ func _build_scenery() -> void:
 		add_child(inst)
 		keep_out.append({"pos": pos, "radius": 9.0})
 
-	# Villagers waiting on platforms.
-	for n in line_json.get("npcs", []):
+	# Villagers waiting on platforms (two meshes, alternating for crowd variety).
+	var villager_pool := ["npc_villager", "npc_villager2"]
+	for ni in range(line_json.get("npcs", []).size()):
+		var n: Dictionary = line_json.get("npcs", [])[ni]
 		var st_meta2: Dictionary = _station_meta_by_id(String(n.get("station", "")))
 		if st_meta2.is_empty():
 			continue
-		var path2 := "res://assets/models/%s/model.glb" % String(n.get("model", "npc_villager"))
+		var path2 := ModelUtil.resolve_model(villager_pool[ni % villager_pool.size()])
 		if not ResourceLoader.exists(path2):
 			continue
 		var packed2: PackedScene = load(path2)
@@ -242,6 +272,28 @@ func _build_scenery() -> void:
 			inst2.rotation.y = atan2(-to_track2.x, -to_track2.z)
 		add_child(inst2)
 		ModelUtil.play_idle(inst2)
+
+	# Landmark extras: parked exhibits and footbridge arches over the line.
+	for e in line_json.get("extras", []):
+		var ex_name := String(e.get("model", ""))
+		var ex_path := ModelUtil.resolve_model(ex_name)
+		if not ResourceLoader.exists(ex_path):
+			continue
+		var ex_packed: PackedScene = load(ex_path)
+		if ex_packed == null:
+			continue
+		var ex_inst := ex_packed.instantiate() as Node3D
+		ModelUtil.fit_and_place(ex_inst, float(e.get("fit", 5.0)), float(e.get("rot_offset", 0.0)))
+		var ex_meta := _station_meta_by_id(String(e.get("station", "")))
+		if ex_meta.is_empty():
+			continue
+		var ex_fr := curve.frame_at(float(ex_meta.s_stop) + float(e.get("along", 0.0)))
+		var ex_pos: Vector3 = ex_fr["pos"]
+		if not bool(e.get("over_track", false)):
+			ex_pos += (ex_fr["right"] as Vector3) * float(e.get("side", 1)) * float(e.get("back", 10.0))
+		ex_pos += Vector3.UP * float(e.get("lift", 0.0))
+		ex_inst.position += ex_pos
+		add_child(ex_inst)
 
 	# Scattered nature + lamps.
 	var placements := WorldScatter.generate(curve, line_json.get("scatter", {}), keep_out)
@@ -273,6 +325,254 @@ func _station_meta_by_id(id: String) -> Dictionary:
 		if String(st.meta.id) == id:
 			return st.meta
 	return {}
+
+
+## ---- rail network: points, spur, signals, yard ---------------------------
+
+func _build_rail() -> void:
+	var anchor := _vec3(rail_json.get("junction_at", [40.0, 0.0, 86.0]))
+	_junction_s = curve.nearest_s(anchor)
+	_junction_pos = curve.point_at(_junction_s)
+	var tan := curve.tangent_at(_junction_s)
+	var pts: Array = [_junction_pos]
+	# Ease into the spur along the loop tangent so the join reads smoothly.
+	pts.append(_junction_pos + tan * 12.0)
+	for p in rail_json.get("spur_points", []):
+		pts.append(_vec3(p))
+	_spur_curve = LineCurve.build(pts, false, 0.5)
+	_spur_len = _spur_curve.length
+
+	_build_yard_terminus()
+	_build_crossing_dressing()
+	_build_points_lever()
+
+	var off_st := float(rail_json.get("signal_station_offset", 12.0))
+	for st in _stations:
+		_add_signal("st_%s" % st.meta.id, fposmod(float(st.meta.s_stop) - off_st, curve.length), String(st.meta.name))
+	_add_signal("points", fposmod(_junction_s - float(rail_json.get("signal_junction_offset", 10.0)), curve.length), "the points")
+	_crossing_s = curve.nearest_s(_vec3(rail_json.get("crossing_at", [-8.0, 0.0, -96.0])))
+	_add_signal("crossing", _crossing_s, "the crossing")
+
+
+func _add_signal(sig_id: String, s: float, display_name: String) -> void:
+	var fr := curve.frame_at(s)
+	var node := RailSignal.new()
+	node.name = "Signal_%s" % sig_id
+	add_child(node)
+	var pos: Vector3 = (fr["pos"] as Vector3) + (fr["right"] as Vector3) * 2.2
+	node.setup(sig_id, pos, fr["tangent"], display_name)
+	node.violated.connect(_on_signal_violated)
+	_signals.append({"node": node, "s": s})
+
+
+func _on_signal_violated(points: int) -> void:
+	scoring.adjust(-points)
+	scoring.register_miss()
+	audio.play("sad")
+	hud.toast("Ran a red signal! -%d pts" % points, Color(1.0, 0.55, 0.5))
+
+
+func _build_yard_terminus() -> void:
+	var fr := _spur_curve.frame_at(_spur_len - 1.0)
+	var right: Vector3 = (fr["right"] as Vector3)
+	var base: Vector3 = fr["pos"]
+	# Buffers beam across the rails.
+	var beam := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(3.0, 0.5, 0.4)
+	beam.mesh = bm
+	beam.position = base + Vector3.UP * 0.55
+	beam.basis = Basis(right.normalized(), Vector3.UP, -fr["tangent"].normalized()).orthonormalized()
+	beam.material_override = _flat_col(Color(0.12, 0.12, 0.14), 0.8)
+	add_child(beam)
+	for sx in [-0.9, 0.9]:
+		var buf := MeshInstance3D.new()
+		var cm := SphereMesh.new()
+		cm.radius = 0.2
+		cm.height = 0.4
+		buf.mesh = cm
+		buf.position = base + right * sx + Vector3.UP * 0.55
+		buf.material_override = _flat_col(Color(0.2, 0.2, 0.22), 0.7)
+		add_child(buf)
+	# Platform + shed + sign beside the buffers.
+	var side := right * -3.4
+	var plat := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(3.0, 0.55, 10.0)
+	plat.mesh = pm
+	plat.position = base + side + Vector3.UP * 0.275
+	plat.basis = Basis(right.normalized(), Vector3.UP, -fr["tangent"].normalized()).orthonormalized()
+	plat.material_override = _flat_col(Color(0.6, 0.6, 0.58), 0.9)
+	add_child(plat)
+	var shed := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(6.0, 3.0, 4.0)
+	shed.mesh = sm
+	shed.position = base + side * 1.9 + Vector3.UP * 1.5
+	shed.material_override = _flat_col(Color(0.45, 0.22, 0.15), 0.85)
+	add_child(shed)
+	var roof := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(6.4, 0.25, 4.4)
+	roof.mesh = rm
+	roof.position = base + side * 1.9 + Vector3.UP * 3.1
+	roof.material_override = _flat_col(Color(0.24, 0.24, 0.27), 0.8)
+	add_child(roof)
+	var label := Label3D.new()
+	label.text = "THE YARD"
+	label.font_size = 60
+	label.pixel_size = 0.02
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.outline_size = 12
+	label.modulate = Color(1.0, 0.85, 0.4)
+	label.position = base + side + Vector3.UP * 2.6
+	add_child(label)
+
+
+func _build_crossing_dressing() -> void:
+	var fr := curve.frame_at(_crossing_s)
+	var right: Vector3 = (fr["right"] as Vector3)
+	var road := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(26.0, 0.06, 3.4)
+	road.mesh = rm
+	road.position = (fr["pos"] as Vector3) + Vector3.UP * 0.03
+	road.basis = Basis(right.normalized(), Vector3.UP, -(fr["tangent"] as Vector3).normalized()).orthonormalized()
+	road.material_override = _flat_col(Color(0.45, 0.38, 0.3), 0.95)
+	add_child(road)
+	for sx in [-3.2, 3.2]:
+		var post := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.08
+		pm.bottom_radius = 0.1
+		pm.height = 2.4
+		post.mesh = pm
+		post.position = (fr["pos"] as Vector3) + right * sx + Vector3.UP * 1.2
+		post.material_override = _flat_col(Color(0.3, 0.3, 0.32), 0.7)
+		add_child(post)
+		var lamp := MeshInstance3D.new()
+		var lm := SphereMesh.new()
+		lm.radius = 0.2
+		lm.height = 0.4
+		lamp.mesh = lm
+		lamp.position = (fr["pos"] as Vector3) + right * sx + Vector3.UP * 2.5
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.9, 0.75, 0.2)
+		mat.emission_enabled = true
+		mat.emission = Color(0.9, 0.7, 0.2)
+		lamp.material_override = mat
+		add_child(lamp)
+		_cross_lamps.append(lamp)
+
+
+func _build_points_lever() -> void:
+	var fr := curve.frame_at(_junction_s)
+	var root := Node3D.new()
+	root.position = (fr["pos"] as Vector3) - (fr["right"] as Vector3) * 2.6
+	add_child(root)
+	var post := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.09
+	pm.bottom_radius = 0.11
+	pm.height = 1.2
+	post.mesh = pm
+	post.position = Vector3.UP * 0.6
+	post.material_override = _flat_col(Color(0.3, 0.3, 0.32), 0.7)
+	root.add_child(post)
+	_lever = Node3D.new()
+	_lever.position = Vector3.UP * 1.2
+	root.add_child(_lever)
+	var stick := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(0.1, 0.9, 0.1)
+	stick.mesh = sm
+	stick.position = Vector3.UP * 0.45
+	stick.material_override = _flat_col(Color(0.85, 0.65, 0.2), 0.5)
+	_lever.add_child(stick)
+	var knob := MeshInstance3D.new()
+	var km := SphereMesh.new()
+	km.radius = 0.12
+	km.height = 0.24
+	knob.mesh = km
+	knob.position = Vector3.UP * 0.9
+	knob.material_override = _flat_col(Color(0.8, 0.2, 0.15), 0.4)
+	_lever.add_child(knob)
+
+
+static func _flat_col(color: Color, roughness: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = roughness
+	return m
+
+
+const PR_HALF_PI := PI / 2.0
+
+
+func _tick_rail(dt: float) -> void:
+	_blink_t += dt
+	match _mode:
+		"loop":
+			var ahead := LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length)
+			if ahead > 20.0 or ahead < -20.0:
+				_junction_latched = false
+			elif not _junction_latched and ahead <= 0.0 and _prev_ahead > 0.0:
+				_junction_latched = true
+				var decision := RailLogic.turnout_decision(_switch_aligned, train.sim.v, float(rail_json.get("max_spur_speed", 4.0)))
+				if decision == "divert":
+					_mode = "spur"
+					train.curve = _spur_curve
+					train.sim.loop_length = _spur_curve.length
+					train.sim.s = 0.0
+					hud.toast("Points taken — heading for The Yard!", Color(0.8, 1.0, 0.8))
+					audio.play("chime")
+			_prev_ahead = ahead
+			_tick_signals()
+			if _lever != null:
+				var target := 0.5 if _switch_aligned else -0.5
+				_lever.rotation.z = lerpf(_lever.rotation.z, target, 1.0 - exp(-8.0 * dt))
+		"spur":
+			if train.sim.s >= _spur_len - 2.5 and train.sim.v < 0.25:
+				_mode = "yard"
+				_park_t = 0.0
+				hud.toast("Parked at the buffers. Whistle to shunt out!", Color(1.0, 0.95, 0.6))
+		"yard":
+			_park_t += dt
+			if campaign.current_goal() == Campaign.YARD_GOAL and not _yard_counted:
+				_yard_counted = true
+				if campaign.arrive(Campaign.YARD_GOAL):
+					scoring.add_contract_points(25)
+					audio.play("chime")
+					hud.toast("Mission complete! The Yard job done.", Color(1.0, 0.9, 0.4))
+					if not campaign.done():
+						_show_briefing()
+					else:
+						hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))
+	# Crossing lamps flash while a train is near.
+	var cahead := absf(LineCurve.wrapped_delta(train.sim.s, _crossing_s, curve.length)) if _mode == "loop" else INF
+	var flash := cahead < 45.0 and sin(_blink_t * 7.0) > 0.0
+	for lamp in _cross_lamps:
+		(lamp as MeshInstance3D).visible = flash
+
+
+func _tick_signals() -> void:
+	for sg in _signals:
+		var ahead := LineCurve.wrapped_delta(train.sim.s, float(sg.s), curve.length)
+		var node: RailSignal = sg.node
+		node.tick(ahead, train.sim.v)
+
+
+func _shunt_back() -> void:
+	_mode = "loop"
+	train.curve = curve
+	train.sim.loop_length = curve.length
+	train.sim.s = fposmod(_junction_s + 1.0, curve.length)
+	train.sim.v = 0.0
+	_junction_latched = true
+	_yard_counted = false
+	hud.toast("Shunted back onto the main line!", Color(0.8, 1.0, 0.8))
+	audio.play("chime")
+
 
 
 func _build_economy_and_train() -> void:
@@ -332,7 +632,7 @@ func _show_set(id: String) -> void:
 	var owned := id in economy.unlocked_locos
 	var def_body := LocoVisuals.build_body(def)
 	def_body.position += Vector3.UP * 0.4
-	var tint := economy.livery_color(economy.livery) if owned else Color(0.42, 0.42, 0.45)
+	var tint := economy.livery_color(economy.livery) if owned else Color.WHITE
 	ModelUtil.tint(def_body, tint)
 	_show_pivot.add_child(def_body)
 	_show_model = def_body
@@ -372,12 +672,21 @@ func _build_ui() -> void:
 	intro.select_pressed.connect(_on_intro_select)
 	intro.start_pressed.connect(_start_game)
 	intro.preview_changed.connect(_on_intro_preview)
+	intro.close_requested.connect(func() -> void: intro.hide_screen())
+	# The intro owns the screen: gameplay controls step aside until BEGIN.
+	hud.set_play_ui(false)
 
-	# Product-shot framing for the intro: fixed three-quarter angle with the
-	# engine pushed left of the card column.
+	campaign = Campaign.new()
+	campaign.setup(campaign_json.get("missions", []))
+	_map_overlay = MapOverlay.new()
+	add_child(_map_overlay)
+	_map_overlay.begin_pressed.connect(_on_begin_run)
+
+	# Product-shot framing for the intro: fixed three-quarter angle centred
+	# between the info panel (top) and the arrows (bottom).
 	camera.mode = ChaseCamera.Mode.PRODUCT
-	camera.product_pos_off = Vector3(10.0, 4.6, 12.0)
-	camera.product_focus_off = (Vector3(10.0, 0.0, 12.0).cross(Vector3.UP)).normalized() * -8.0
+	camera.product_pos_off = Vector3(5.4, 2.4, 6.8)
+	camera.product_focus_off = Vector3.ZERO
 
 	audio = AudioSynth.new()
 	audio.name = "Audio"
@@ -387,12 +696,13 @@ func _build_ui() -> void:
 func _process(delta: float) -> void:
 	var d := minf(delta, 0.05)
 
-	var cinematic := _intro_active or _fly_t >= 0.0
+	var cinematic := _intro_active or _fly_t >= 0.0 or _map_open
 	var gas := (not cinematic) and (_btn_gas or Input.is_action_pressed("gas"))
 	var brake := (not cinematic) and (_btn_brake or Input.is_action_pressed("brake"))
 	train.set_gas(gas and not brake)
 	train.set_brake(brake)
 	train.step(d)
+	_tick_rail(d)
 
 	if not _moved_flag and train.sim.v > 0.5:
 		_moved_flag = true
@@ -403,7 +713,7 @@ func _process(delta: float) -> void:
 	var override: Dictionary = {}
 	if _fly_t >= 0.0:
 		override = _flyover_override(d)
-	elif not _intro_active:
+	elif not _intro_active and _mode == "loop":
 		var head := train.head()
 		var fwd := -head.global_basis.z
 		fwd.y = 0.0
@@ -457,6 +767,7 @@ func _flyover_override(d: float) -> Dictionary:
 
 
 func _tick_stations(dt: float) -> void:
+	var live := _mode == "loop"
 	var ctx := {
 		"fares": econ_json.get("fares", {}),
 		"pax_cap": train.pax_cap,
@@ -466,11 +777,13 @@ func _tick_stations(dt: float) -> void:
 	}
 	var stopped: StationLogic = null
 	for st in _stations:
-		var ev: Variant = st.logic.tick(train.sim.s, train.sim.v, dt, train.state, ctx)
+		var ev: Variant = st.logic.tick(train.sim.s, train.sim.v, dt, train.state, ctx) if live else null
 		var queue_count: int = int(st.logic.waiting_pax) if Places.takes_passengers(String(st.logic.kind)) else 0
 		st.node.sync_queue(queue_count)
 		if ev != null:
 			_handle_station_event(ev)
+		if not live:
+			continue
 		var dl := absf(LineCurve.wrapped_delta(train.sim.s, st.logic.s_stop, curve.length))
 		if dl <= st.logic.zone_half and train.sim.v <= st.logic.stop_speed:
 			stopped = st.logic
@@ -478,43 +791,80 @@ func _tick_stations(dt: float) -> void:
 
 
 func _apply_task(stopped: StationLogic) -> void:
-	if stopped == null or stopped.task_done:
-		if _task_station != null:
-			_task_station = null
-			_task_taps = 0
-			hud.set_station_task("")
+	var desc := _compute_task_desc(stopped)
+	var key := ""
+	if not desc.is_empty():
+		key = String(desc.get("kind", "")) + "|" + String(desc.get("label", ""))
+	if key == _task_key:
 		return
-	if stopped != _task_station:
-		_task_station = stopped
-		_task_taps = 0
-		var cfg: Dictionary = tasks_json.get(String(stopped.kind), {})
-		if cfg.is_empty():
-			_task_station = null
-			hud.set_station_task("")
-			return
-		_task_cfg = cfg
-		if bool(cfg.get("load_based", false)):
-			_task_needed = clampi(int(train.state.cargo), 1, 4)
-		else:
-			_task_needed = int(cfg.get("taps", 1))
-		var total := int(cfg.get("coins", 0)) * _task_needed
-		hud.set_station_task("%s +%dc" % [String(cfg.get("label", "TASK")), total])
+	_task_key = key
+	_task_taps = 0
+	_task_station = null
+	if desc.is_empty():
+		hud.set_station_task("")
+		return
+	_task_kind = String(desc.get("kind", ""))
+	if desc.has("taps"):
+		_task_needed = int(desc.get("taps", 1))
+		_task_coins = int(desc.get("coins", 0))
+		_task_station = desc.get("station", null)
+	hud.set_station_task(String(desc.get("label", "")))
+
+
+var _task_key := ""
+var _task_kind := ""
+var _task_coins := 0
+
+
+func _compute_task_desc(stopped: StationLogic) -> Dictionary:
+	if _mode == "yard":
+		return {"kind": "yardservices", "label": "OPEN THE YARD"}
+	if _mode == "spur":
+		return {}
+	if _mode == "loop":
+		var jahead := absf(LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length))
+		if jahead < float(rail_json.get("points_zone", 30.0)):
+			if not _points_toast_done:
+				_points_toast_done = true
+				hud.toast("Points ahead! SET YARD, then slow down to take it.", Color(1.0, 0.95, 0.6))
+			return {"kind": "points", "label": "POINTS → %s" % ("YARD" if not _switch_aligned else "MAIN")}
+		if stopped != null and not stopped.task_done:
+			var cfg: Dictionary = tasks_json.get(String(stopped.kind), {})
+			if not cfg.is_empty():
+				var taps := int(cfg.get("taps", 1))
+				if bool(cfg.get("load_based", false)):
+					taps = clampi(int(train.state.cargo), 1, 4)
+				return {
+					"kind": "tap",
+					"label": "%s +%dc" % [String(cfg.get("label", "TASK")), int(cfg.get("coins", 0)) * taps],
+					"taps": taps,
+					"coins": int(cfg.get("coins", 0)),
+					"station": stopped,
+				}
+	return {}
 
 
 func _on_task_pressed() -> void:
-	if _task_station == null or _task_cfg.is_empty():
-		return
-	_task_taps += 1
-	economy.add_coins(int(_task_cfg.get("coins", 0)))
-	scoring.add_task_points()
-	audio.play("tap")
-	if _task_taps >= _task_needed:
-		_task_station.task_done = true
-		var total := int(_task_cfg.get("coins", 0)) * _task_needed
-		_task_taps = 0
-		hud.set_station_task("")
-		hud.toast("Task done at %s! +%d coins" % [_task_station.station_name, total], Color(0.7, 1.0, 0.7))
-		audio.play("chime")
+	match _task_kind:
+		"points":
+			_switch_aligned = not _switch_aligned
+			audio.play("tap")
+			hud.toast("Points set to %s." % ["THE YARD" if _switch_aligned else "THE MAIN"], Color(0.8, 0.9, 1.0))
+		"yardservices":
+			hud.toggle_shop()
+		_:
+			if _task_station == null:
+				return
+			_task_taps += 1
+			economy.add_coins(_task_coins)
+			scoring.add_task_points()
+			audio.play("tap")
+			if _task_taps >= _task_needed:
+				_task_station.task_done = true
+				var total := _task_coins * _task_needed
+				_task_taps = 0
+				hud.toast("Task done at %s! +%d coins" % [_task_station.station_name, total], Color(0.7, 1.0, 0.7))
+				audio.play("chime")
 
 
 func _handle_station_event(ev: Dictionary) -> void:
@@ -533,6 +883,9 @@ func _handle_station_event(ev: Dictionary) -> void:
 					audio.play("ding")
 			# Results pop in the world above the train — the HUD stays calm.
 			var pop_color := Color(1.0, 0.9, 0.3) if grade == "perfect" else Color(0.6, 1.0, 0.6)
+			var delivered_now := int(ev.get("delivered_pax", 0)) + int(ev.get("delivered_cargo", 0))
+			if delivered_now > 0:
+				coins += int(economy.loco_def(economy.locomotive).get("charm", 0))
 			var pop_text := "%s stop! +%d" % [grade.capitalize(), pts]
 			if coins > 0:
 				pop_text += "  +%dc" % coins
@@ -547,6 +900,14 @@ func _handle_station_event(ev: Dictionary) -> void:
 				hud.toast("%s +%d coins" % [String(comp.text), int(comp.coins)], Color(1.0, 0.95, 0.6))
 				audio.play("chime")
 				_advance_hint(4)
+			if campaign.arrive(sid):
+				scoring.add_contract_points(25)
+				audio.play("chime")
+				hud.toast("Mission complete! +25 pts", Color(1.0, 0.9, 0.4))
+				if campaign.done():
+					hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))
+				else:
+					_show_briefing()
 			_check_rank()
 		"missed":
 			scoring.register_miss()
@@ -571,13 +932,20 @@ func _update_hud() -> void:
 		onboard += int(train.state.pax[k])
 	var next_name := "—"
 	var next_dist := 0
-	var best := INF
-	for st in _stations:
-		var dl := LineCurve.wrapped_delta(train.sim.s, float(st.meta.s_stop), curve.length)
-		if dl > 0.5 and dl < best:
-			best = dl
-			next_name = String(st.meta.name)
-			next_dist = int(round(dl))
+	if _mode == "loop":
+		var best := INF
+		for st in _stations:
+			var dl := LineCurve.wrapped_delta(train.sim.s, float(st.meta.s_stop), curve.length)
+			if dl > 0.5 and dl < best:
+				best = dl
+				next_name = String(st.meta.name)
+				next_dist = int(round(dl))
+	elif _mode == "spur":
+		next_name = "The Yard"
+		next_dist = int(round(maxf(_spur_len - train.sim.s, 0.0)))
+	else:
+		next_name = "The Yard"
+		next_dist = 0
 	hud.update({
 		"coins": economy.coins,
 		"pax": onboard,
@@ -620,8 +988,15 @@ func _on_contract_chosen(index: int) -> void:
 
 
 func _on_whistle() -> void:
+	if _mode == "yard":
+		_shunt_back()
+		return
 	train.play_whistle()
 	audio.whistle(train.power)
+	# A whistle clears any red signal within earshot.
+	for sg in _signals:
+		if absf(LineCurve.wrapped_delta(train.sim.s, float(sg.s), curve.length)) <= 60.0:
+			(sg.node as RailSignal).whistle_cleared()
 	# A salute from a stopped platform earns a wave back.
 	for st in _stations:
 		var dl := absf(LineCurve.wrapped_delta(train.sim.s, float(st.meta.s_stop), curve.length))
@@ -635,6 +1010,7 @@ func _on_whistle() -> void:
 
 func _on_camera() -> void:
 	camera.cycle_mode()
+	hud.set_cam_mode(camera.mode_name())
 
 
 func _on_shop_toggled() -> void:
@@ -681,6 +1057,7 @@ func _start_game() -> void:
 	_intro_active = false
 	intro.hide_screen()
 	_showroom.visible = false
+	_apply_dev_placement()
 	var head := train.head()
 	var fwd := -head.global_basis.z
 	fwd.y = 0.0
@@ -689,6 +1066,79 @@ func _start_game() -> void:
 	_fly_t = 0.0
 	if _hint_idx == 0:
 		hud.set_hint(HINTS[0] % String(POWER_WORD.get(train.power, "STEAM")))
+	_show_briefing()
+
+
+## Mission briefing map: network schematic with the current goal marked.
+func _show_briefing() -> void:
+	_map_open = true
+	hud.set_play_ui(false)
+	var goal := campaign.current_goal()
+	var markers: Array = []
+	for st in _stations:
+		markers.append({
+			"pos": curve.point_at(float(st.meta.s_stop)),
+			"kind": "station",
+			"color": _kind_color(String(st.meta.kind)),
+			"label": String(st.meta.name),
+			"goal": String(st.meta.id) == goal,
+		})
+	for sg in _signals:
+		markers.append({"pos": curve.point_at(float(sg.s)), "kind": "signal"})
+	markers.append({"pos": curve.point_at(_crossing_s), "kind": "crossing", "label": "crossing"})
+	markers.append({"pos": curve.point_at(_junction_s), "kind": "points", "label": "points"})
+	markers.append({
+		"pos": _spur_curve.point_at(maxf(_spur_len - 1.0, 0.0)),
+		"kind": "yard",
+		"label": "THE YARD",
+		"goal": goal == Campaign.YARD_GOAL,
+	})
+	_map_overlay.build(curve.pts, _spur_curve.pts, markers)
+	_map_overlay.show_briefing(campaign.mission_number(), campaign.total(), campaign.current_brief())
+
+
+func _on_begin_run() -> void:
+	_map_open = false
+	_map_overlay.hide_briefing()
+	hud.set_play_ui(true)
+	audio.play("tap")
+
+
+static func _kind_color(kind: String) -> Color:
+	match kind:
+		"passenger":
+			return Color(0.35, 0.75, 0.95)
+		"freight":
+			return Color(0.95, 0.6, 0.25)
+		"quarry":
+			return Color(0.65, 0.6, 0.55)
+		"market":
+			return Color(0.9, 0.5, 0.6)
+		"vista":
+			return Color(0.45, 0.8, 0.5)
+		"depot":
+			return Color(0.6, 0.4, 0.25)
+	return Color.WHITE
+
+
+## Debug helper: MINITRAINS_DEV=junction|spur|yard pre-places the train so
+## visual checks of the rail system don't need minute-long drives.
+func _apply_dev_placement() -> void:
+	if not OS.has_environment("MINITRAINS_DEV"):
+		return
+	match OS.get_environment("MINITRAINS_DEV"):
+		"junction":
+			train.sim.s = fposmod(_junction_s - 12.0, curve.length)
+			train.sim.v = 3.5
+		"spur", "yard":
+			_mode = "spur"
+			train.curve = _spur_curve
+			train.sim.loop_length = _spur_curve.length
+			train.sim.s = 0.0
+			train.sim.v = 8.0 if OS.get_environment("MINITRAINS_DEV") == "spur" else 0.0
+			if OS.get_environment("MINITRAINS_DEV") == "yard":
+				train.sim.s = maxf(_spur_len - 2.6, 0.0)
+				_mode = "yard"
 
 
 func _rebuild_consist() -> void:
@@ -736,3 +1186,8 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_EXIT_TREE:
 		if economy != null:
 			economy.save_game()
+
+static func _vec3(a: Variant) -> Vector3:
+	if a is Array and a.size() >= 3:
+		return Vector3(float(a[0]), float(a[1]), float(a[2]))
+	return Vector3.ZERO

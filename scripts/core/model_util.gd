@@ -14,6 +14,20 @@ extends RefCounted
 class_name ModelUtil
 
 
+## Resolve a short model name ("prop_tree", "scotsman", "train") to its file:
+## most Meshy exports are model.glb, some scanned FBX keep their own names.
+static func resolve_model(short_name: String) -> String:
+	match short_name:
+		"scotsman":
+			return "res://assets/models/scotsman/scotsman.fbx"
+		"train":
+			return "res://assets/models/train/train.fbx"
+		"purple_rocket":
+			return "res://assets/models/purple_rocket/purple_rocket.fbx"
+		_:
+			return "res://assets/models/%s/model.glb" % short_name
+
+
 ## Combined AABB of every MeshInstance3D under `root`, in root-parent space.
 ## Includes `root`'s own transform. Works without the node being in the
 ## tree. Subtrees whose name starts with `skip_prefix` are ignored (used to

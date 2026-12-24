@@ -26,7 +26,8 @@ var loop_length := 700.0
 func apply_loco_def(def: Dictionary) -> void:
 	max_speed = float(def.get("max_speed", 9.0))
 	acceleration = float(def.get("acceleration", 2.4))
-	brake_force = float(def.get("brake_force", 6.0))
+	# Grip scales braking: grippy engines stop short, silly ones slide.
+	brake_force = float(def.get("brake_force", 6.0)) * float(def.get("grip", 1.0))
 
 
 ## Advance the simulation by `dt` seconds.

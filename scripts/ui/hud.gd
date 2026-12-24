@@ -94,6 +94,7 @@ func _ready() -> void:
 func _build_stats(root: Control) -> void:
 	var panel := PanelContainer.new()
 	root.add_child(panel)
+	_stats_panel = panel
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.13, 0.15, 0.19, 0.85)
 	sb.corner_radius_top_left = 16
@@ -200,26 +201,180 @@ func _build_pedals(root: Control) -> void:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 18)
 	root.add_child(box)
-	_gas_btn = _make_button(box, "STEAM", BTN_GREEN, Vector2(200, 170), 34)
+	_pedals_box = box
+	_gas_btn = _stylised_button(box, "STEAM", "steam", Color(0.16, 0.42, 0.2), Vector2(210, 170))
 	_gas_btn.button_down.connect(func() -> void: gas_down.emit())
 	_gas_btn.button_up.connect(func() -> void: gas_up.emit())
-	_brake_btn = _make_button(box, "BRAKE", BTN_RED, Vector2(170, 170), 34)
+	_brake_btn = _stylised_button(box, "BRAKE", "brake", Color(0.45, 0.14, 0.12), Vector2(190, 170))
 	_brake_btn.button_down.connect(func() -> void: brake_down.emit())
 	_brake_btn.button_up.connect(func() -> void: brake_up.emit())
 	_place_rect(box, Vector2(1, 1), box.get_combined_minimum_size(), Vector2(18, 18))
+
+
+var _pedals_box: HBoxContainer
+
+
+## Stylised pedal: pill body, brass rim, pictogram icon, chunky press feel.
+func _stylised_button(parent: Node, text: String, icon_kind: String, base: Color, min_size: Vector2) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = min_size
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 32)
+	b.add_theme_color_override("font_color", Color(0.96, 0.94, 0.86))
+	b.icon = _pixel_icon(icon_kind)
+	b.expand_icon = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = base
+	sb.corner_radius_top_left = 40
+	sb.corner_radius_top_right = 40
+	sb.corner_radius_bottom_left = 40
+	sb.corner_radius_bottom_right = 40
+	sb.border_width_left = 5
+	sb.border_width_right = 5
+	sb.border_width_top = 5
+	sb.border_width_bottom = 7
+	sb.border_color = Color(0.82, 0.66, 0.32) if base.g > 0.3 else Color(0.75, 0.72, 0.66)
+	sb.content_margin_left = 34.0
+	sb.content_margin_right = 18.0
+	sb.content_margin_top = 10.0
+	sb.content_margin_bottom = 10.0
+	b.add_theme_stylebox_override("normal", sb)
+	var sb_pressed := sb.duplicate() as StyleBoxFlat
+	sb_pressed.bg_color = base.darkened(0.3)
+	sb_pressed.border_width_bottom = 4
+	b.add_theme_stylebox_override("pressed", sb_pressed)
+	parent.add_child(b)
+	return b
+
+
+## Hide or show every play control (intro / modal screens take these away).
+func set_play_ui(visible: bool) -> void:
+	for n in [_stats_panel, _pedals_box, _side_box, _centre_col, _ticker, _contract_panel]:
+		if n != null:
+			(n as CanvasItem).visible = visible
+
+
+var _stats_panel: PanelContainer
+var _side_box: HBoxContainer
+var _centre_col: VBoxContainer
+
+
+## Swap the camera button's pictogram when the view changes.
+func set_cam_mode(mode_name: String) -> void:
+	if _cam_btn == null:
+		return
+	var kind := "chase"
+	match mode_name:
+		"First person":
+			kind = "fp"
+		"Close":
+			kind = "close"
+		"Top":
+			kind = "top"
+		_:
+			kind = "chase"
+	_cam_btn.icon = _pixel_icon(kind)
+
+
+## ---- little pixel pictograms ---------------------------------------------
+
+func _pixel_icon(kind: String) -> ImageTexture:
+	var n := 48
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var ink := Color(0.93, 0.92, 0.86)
+	var dark := Color(0.12, 0.13, 0.16)
+	match kind:
+		"chase":
+			_fill_rect(img, n, 14, 14, 34, 34, ink)     # body from behind
+			_fill_rect(img, n, 10, 10, 42, 16, dark)    # roof
+			_fill_circle(img, n, 18, 38, 5, dark)       # wheels
+			_fill_circle(img, n, 30, 38, 5, dark)
+		"close":
+			_fill_rect(img, n, 12, 18, 26, 34, ink)
+			_fill_rect(img, n, 16, 22, 22, 30, dark)    # window
+			_fill_rect(img, n, 26, 26, 40, 38, ink)     # hood ahead
+		"top":
+			_fill_circle(img, n, 24, 24, 12, ink)
+			_fill_rect(img, n, 22, 6, 26, 14, ink)      # nose
+			_fill_rect(img, n, 14, 34, 20, 40, dark)    # bogie marks
+			_fill_rect(img, n, 28, 34, 34, 40, dark)
+		"fp":
+			_outline_rect(img, n, 8, 10, 40, 38, ink)   # windscreen frame
+			_fill_rect(img, n, 12, 26, 36, 30, ink)     # horizon
+			_fill_rect(img, n, 20, 34, 28, 40, dark)    # desk
+		"steam":
+			_fill_circle(img, n, 20, 14, 6, ink)        # puffs
+			_fill_circle(img, n, 28, 20, 7, ink)
+			_fill_circle(img, n, 22, 28, 8, ink)
+			_fill_rect(img, n, 16, 34, 32, 40, dark)    # funnel
+		"brake":
+			_ring(img, n, 24, 24, 14, 3, ink)           # handbrake wheel
+			_line(img, n, 24, 10, 24, 38, ink)
+			_line(img, n, 10, 24, 38, 24, ink)
+	return ImageTexture.create_from_image(img)
+
+
+static func _fill_rect(img: Image, n: int, x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
+	for y in range(maxi(y0, 0), mini(y1, n)):
+		for x in range(maxi(x0, 0), mini(x1, n)):
+			img.set_pixel(x, y, c)
+
+
+static func _outline_rect(img: Image, n: int, x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
+	for x in range(x0, x1):
+		img.set_pixel(clampi(x, 0, n - 1), y0, c)
+		img.set_pixel(clampi(x, 0, n - 1), y1 - 1, c)
+	for y in range(y0, y1):
+		img.set_pixel(x0, clampi(y, 0, n - 1), c)
+		img.set_pixel(x1 - 1, clampi(y, 0, n - 1), c)
+
+
+static func _fill_circle(img: Image, n: int, cx: int, cy: int, r: int, c: Color) -> void:
+	for y in range(cy - r, cy + r + 1):
+		for x in range(cx - r, cx + r + 1):
+			if x < 0 or y < 0 or x >= n or y >= n:
+				continue
+			if Vector2(x - cx, y - cy).length() <= r:
+				img.set_pixel(x, y, c)
+
+
+static func _ring(img: Image, n: int, cx: int, cy: int, r: int, t: int, c: Color) -> void:
+	for y in range(cy - r - 1, cy + r + 2):
+		for x in range(cx - r - 1, cx + r + 2):
+			if x < 0 or y < 0 or x >= n or y >= n:
+				continue
+			var d := Vector2(x - cx, y - cy).length()
+			if absf(d - r) <= t * 0.5:
+				img.set_pixel(x, y, c)
+
+
+static func _line(img: Image, n: int, x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
+	var steps := maxi(absi(x1 - x0), absi(y1 - y0))
+	for i in range(steps + 1):
+		var t := float(i) / float(maxi(steps, 1))
+		var x := int(round(lerpf(float(x0), float(x1), t)))
+		var y := int(round(lerpf(float(y0), float(y1), t)))
+		if x >= 0 and y >= 0 and x < n and y < n:
+			img.set_pixel(x, y, c)
 
 
 func _build_side_buttons(root: Control) -> void:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	root.add_child(box)
+	_side_box = box
 	var whistle := _make_button(box, "TOOT", BTN_STEEL, Vector2(110, 110), 26)
 	whistle.pressed.connect(func() -> void: whistle_pressed.emit())
-	var cam := _make_button(box, "CAM", BTN_STEEL, Vector2(110, 110), 26)
-	cam.pressed.connect(func() -> void: camera_pressed.emit())
-	var shop := _make_button(box, "YARD", BTN_STEEL, Vector2(110, 110), 24)
-	shop.pressed.connect(func() -> void: shop_toggled.emit())
+	_cam_btn = _make_button(box, "", BTN_STEEL, Vector2(110, 110), 26)
+	_cam_btn.icon = _pixel_icon("chase")
+	_cam_btn.expand_icon = true
+	_cam_btn.pressed.connect(func() -> void: camera_pressed.emit())
 	_place_rect(box, Vector2(0, 1), box.get_combined_minimum_size(), Vector2(18, 18))
+
+
+var _cam_btn: Button
 
 
 func _build_centre_column(root: Control) -> void:
@@ -227,6 +382,7 @@ func _build_centre_column(root: Control) -> void:
 	col.alignment = BoxContainer.ALIGNMENT_END
 	col.add_theme_constant_override("separation", 10)
 	root.add_child(col)
+	_centre_col = col
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	_task_btn = _make_button(root, "TASK", BTN_STEEL, Vector2(320, 70), 26)

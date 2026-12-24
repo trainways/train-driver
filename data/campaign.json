@@ -1,0 +1,24 @@
+{
+  "missions": [
+    {
+      "goal": "bramley",
+      "brief": "Take the morning people out to Bramley Woods."
+    },
+    {
+      "goal": "market",
+      "brief": "Run the produce crates in to Market Square."
+    },
+    {
+      "goal": "moor",
+      "brief": "A quiet run out along the moor to Moor View Point."
+    },
+    {
+      "goal": "pit",
+      "brief": "Freight day at Stone Pit Sidings."
+    },
+    {
+      "goal": "yard",
+      "brief": "Last job of the day: switch the points and park her at The Yard."
+    }
+  ]
+}

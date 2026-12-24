@@ -12,9 +12,11 @@ class_name IntroScreen
 signal select_pressed(loco_id: String)
 signal start_pressed()
 signal preview_changed(loco_id: String)
+signal close_requested()
 
 
 const PREVIEW_SIZE := Vector2i(520, 250)
+const BTN_CLOSE := Color(0.7, 0.22, 0.2)
 
 var _loco_defs: Array = []
 var _unlocked: Array = []
@@ -25,14 +27,17 @@ var _index := 0
 var _title: Label
 var _card_box: VBoxContainer
 var _start_btn: Button
+var _close_btn: Button
 var _root: Control
+var _swap_mode := false
 
 
-func setup(loco_defs: Array, unlocked: Array, current_id: String) -> void:
+func setup(loco_defs: Array, unlocked: Array, current_id: String, swap := false) -> void:
 	_loco_defs = loco_defs
 	_unlocked = unlocked
 	_current_id = current_id
 	_index = _index_of(current_id)
+	_swap_mode = swap
 
 
 func _ready() -> void:
@@ -42,7 +47,7 @@ func _ready() -> void:
 	add_child(_root)
 
 	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.05, 0.07, 0.1, 0.62)
+	backdrop.color = Color(0.05, 0.07, 0.1, 0.45)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(backdrop)
 
@@ -50,57 +55,137 @@ func _ready() -> void:
 	theme.default_font_size = 26
 	_root.theme = theme
 
-	var center := Control.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_root.add_child(center)
-
-	var col := VBoxContainer.new()
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 14)
-	# Right-hand column: the left half of the screen stays open for the
-	# live 3D showroom shot behind the backdrop.
-	col.anchor_left = 0.44
-	col.anchor_right = 0.985
-	col.anchor_top = 0.05
-	col.anchor_bottom = 0.95
-	center.add_child(col)
-
-	_title = _label(col, "Mini Trains", 68, Color.WHITE)
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sub := _label(col, "Choose your engine", 28, Color(0.85, 0.9, 0.95))
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-	var carousel := HBoxContainer.new()
-	carousel.alignment = BoxContainer.ALIGNMENT_CENTER
-	carousel.add_theme_constant_override("separation", 22)
-	col.add_child(carousel)
-	var prev := _button(carousel, "‹", Vector2(84, 200), 56)
+	# The engine itself is the hero shot (world behind); controls sit below
+	# it: arrows, then a one-strip info card, then ALL ABOARD at the bottom.
+	var arrows := HBoxContainer.new()
+	arrows.alignment = BoxContainer.ALIGNMENT_CENTER
+	arrows.add_theme_constant_override("separation", 56)
+	_root.add_child(arrows)
+	_place_arrows(arrows)
+	var prev := _button(arrows, "‹", Vector2(96, 96), 60)
 	prev.pressed.connect(func() -> void: _step(-1))
-	_card_box = VBoxContainer.new()
-	_card_box.custom_minimum_size = Vector2(560, 0)
-	carousel.add_child(_card_box)
-	var next := _button(carousel, "›", Vector2(84, 200), 56)
+	_take_btn = _button(arrows, "TAKE", Vector2(250, 96), 30)
+	var tsb := _take_btn.get_theme_stylebox("normal") as StyleBoxFlat
+	if tsb != null:
+		tsb.bg_color = Color(0.3, 0.5, 0.35)
+	_take_btn.pressed.connect(func() -> void:
+		if _loco_defs.is_empty():
+			return
+		var d: Dictionary = _loco_defs[_index]
+		select_pressed.emit(String(d.get("id", ""))))
+	var next := _button(arrows, "›", Vector2(96, 96), 60)
 	next.pressed.connect(func() -> void: _step(1))
 
-	_start_btn = _button(col, "ALL ABOARD!", Vector2(420, 92), 38)
-	_start_btn.pressed.connect(func() -> void: start_pressed.emit())
+	_info_panel = PanelContainer.new()
+	var ip_sb := StyleBoxFlat.new()
+	ip_sb.bg_color = Color(0.1, 0.12, 0.16, 0.88)
+	ip_sb.corner_radius_top_left = 18
+	ip_sb.corner_radius_top_right = 18
+	ip_sb.corner_radius_bottom_left = 18
+	ip_sb.corner_radius_bottom_right = 18
+	ip_sb.border_width_bottom = 5
+	ip_sb.border_color = _accent
+	ip_sb.content_margin_left = 26.0
+	ip_sb.content_margin_right = 26.0
+	ip_sb.content_margin_top = 14.0
+	ip_sb.content_margin_bottom = 14.0
+	_info_panel.add_theme_stylebox_override("panel", ip_sb)
+	_root.add_child(_info_panel)
+	_place_info_panel(_info_panel)
+	_info_label = _label(_info_panel, "", 24, Color.WHITE)
+	_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info_label.custom_minimum_size = Vector2(560, 0)
+
+	if _swap_mode:
+		_close_btn = _button(_root, "X", Vector2(84, 84), 34)
+		var csb := _close_btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if csb != null:
+			csb.bg_color = BTN_CLOSE
+		_close_btn.pressed.connect(func() -> void: close_requested.emit())
+		_place_top_right(_close_btn)
+	else:
+		_start_btn = _button(_root, "ALL ABOARD!", Vector2(430, 96), 38)
+		_start_btn.pressed.connect(func() -> void: start_pressed.emit())
+		_place_bottom_centre(_start_btn)
 
 	_refresh()
+
+
+var _info_label: Label
+var _info_panel: PanelContainer
+
+
+func _shortcut_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event.is_action_pressed("ui_left"):
+		_step(-1)
+	elif event.is_action_pressed("ui_right"):
+		_step(1)
+
+
+func _place_arrows(c: HBoxContainer) -> void:
+	c.anchor_left = 0.0
+	c.anchor_right = 1.0
+	c.anchor_top = 0.66
+	c.anchor_bottom = 0.78
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _place_info_panel(p: PanelContainer) -> void:
+	p.anchor_left = 0.5
+	p.anchor_right = 0.5
+	p.anchor_top = 0.045
+	p.anchor_bottom = 0.27
+	p.offset_left = -340.0
+	p.offset_right = 340.0
+
+
+func _place_bottom_centre(b: Button) -> void:
+	b.anchor_left = 0.5
+	b.anchor_right = 0.5
+	b.anchor_top = 0.9
+	b.anchor_bottom = 0.985
+	b.offset_left = -215.0
+	b.offset_right = 215.0
+
+
+func _place_top_right(b: Button) -> void:
+	b.anchor_left = 1.0
+	b.anchor_right = 1.0
+	b.anchor_top = 0.0
+	b.anchor_bottom = 0.0
+	b.offset_left = -100.0
+	b.offset_right = -16.0
+	b.offset_top = 16.0
+	b.offset_bottom = 100.0
 
 
 ## ---- carousel -----------------------------------------------------------
 
 func set_accent(color: Color) -> void:
 	_accent = color
-	_title.add_theme_color_override("font_color", color.lightened(0.35))
-	var sb := _start_btn.get_theme_stylebox("normal") as StyleBoxFlat
-	if sb != null:
-		sb.bg_color = color.darkened(0.3)
+	if _info_panel != null:
+		var sb := _info_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		if sb != null:
+			sb.border_color = color
 	_refresh()
 
 
 func hide_screen() -> void:
 	visible = false
+
+
+func _place_rect_top_right(btn: Button) -> void:
+	btn.anchor_left = 1.0
+	btn.anchor_right = 1.0
+	btn.anchor_top = 0.0
+	btn.anchor_bottom = 0.0
+	btn.offset_left = -100.0
+	btn.offset_right = -16.0
+	btn.offset_top = 16.0
+	btn.offset_bottom = 100.0
 
 
 func _step(d: int) -> void:
@@ -122,8 +207,6 @@ func refresh() -> void:
 
 
 func _refresh() -> void:
-	for c in _card_box.get_children():
-		c.queue_free()
 	if _loco_defs.is_empty():
 		return
 	var def: Dictionary = _loco_defs[_index]
@@ -132,50 +215,36 @@ func _refresh() -> void:
 	var chosen := id == _current_id
 	preview_changed.emit(id)
 
-	var panel := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	sb.corner_radius_top_left = 20
-	sb.corner_radius_top_right = 20
-	sb.corner_radius_bottom_left = 20
-	sb.corner_radius_bottom_right = 20
-	sb.border_width_bottom = 5
-	sb.border_color = _accent if owned else Color(0.35, 0.37, 0.42)
-	sb.content_margin_left = 20.0
-	sb.content_margin_right = 20.0
-	sb.content_margin_top = 14.0
-	sb.content_margin_bottom = 14.0
-	panel.add_theme_stylebox_override("panel", sb)
-	_card_box.add_child(panel)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_child(box)
-
-	var name_l := _label(box, String(def.get("name", id)), 36, Color.WHITE)
-	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var desc := _label(box, String(def.get("description", "")), 22, Color(0.8, 0.85, 0.9))
-	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var power_label := {
+		"steam": "Steam engine",
+		"diesel": "Diesel shunter",
+		"electric": "Electric tram-loco",
+		"rocket": "Rocket express",
+	}
 	var kmh := int(round(float(def.get("max_speed", 9.0)) * 3.6))
-	var power_label := {"steam": "Steam engine", "diesel": "Diesel shunter", "electric": "Electric tram-loco"}
-	var stats := _label(box, "%s · Top speed %d km/h" % [
-		String(power_label.get(String(def.get("power", "steam")), "Steam engine")), kmh,
-	], 22, Color(0.7, 0.9, 1.0))
-	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-	var btn_row := HBoxContainer.new()
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(btn_row)
-	if owned:
-		var sel := _button(btn_row, "CHOSEN" if chosen else "SELECT", Vector2(220, 64), 28)
-		sel.disabled = chosen
-		if not chosen:
-			sel.pressed.connect(func() -> void: select_pressed.emit(id))
+	var lines: Array = [String(def.get("name", id))]
+	lines.append("%s · top speed %d km/h" % [
+		String(power_label.get(String(def.get("power", "steam")), "Steam engine")), kmh])
+	lines.append("Grip ×%.1f · charm +%d coins per delivery" % [
+		float(def.get("grip", 1.0)), int(def.get("charm", 0))])
+	if not owned:
+		lines.append("Locked · costs %d coins — earn them running the line" % int(def.get("cost", 0)))
+	elif chosen:
+		lines.append("Driving this one now")
 	else:
-		var lock := _button(btn_row, "LOCKED · %d coins" % int(def.get("cost", 0)), Vector2(320, 64), 24)
-		lock.disabled = true
+		lines.append("Press TAKE to drive this engine")
+	_info_label.text = "\n".join(lines)
+	_info_label.add_theme_color_override("font_color", Color.WHITE if owned else Color(0.75, 0.75, 0.8))
+
+	_take_btn.disabled = not owned or chosen
+	_take_btn.text = "DRIVING" if chosen else ("LOCKED" if not owned else "TAKE")
+	if _info_panel != null:
+		var isb := _info_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		if isb != null:
+			isb.border_color = _accent if owned else Color(0.4, 0.42, 0.48)
+
+
+var _take_btn: Button
 
 
 func _label(parent: Node, text: String, size: int, color: Color) -> Label:

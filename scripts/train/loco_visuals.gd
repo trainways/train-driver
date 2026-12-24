@@ -56,6 +56,79 @@ static func build_diesel(body_color: Color) -> Node3D:
 	return root
 
 
+static func build_steam_tank(body_color: Color) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SteamTank"
+	var dark := Color(0.16, 0.16, 0.18)
+	var steel := Color(0.38, 0.38, 0.42)
+	var accent := Color(0.95, 0.8, 0.25)
+	# Footplate.
+	_box(root, Vector3(1.9, 0.3, 4.6), Vector3(0, 0.3, 0), dark, "Footplate")
+	# Boiler along the track axis.
+	_cyl(root, 0.62, 0.62, 2.6, Vector3(0, 1.05, -0.5), body_color, "Boiler", Vector3(PR_PI_2, 0, 0))
+	# Smokebox face + chimney + dome.
+	_cyl(root, 0.66, 0.66, 0.3, Vector3(0, 1.05, -1.9), steel, "Smokebox", Vector3(PR_PI_2, 0, 0))
+	_cyl(root, 0.16, 0.2, 0.7, Vector3(0, 1.95, -1.7), dark, "Chimney")
+	_cyl(root, 0.2, 0.24, 0.28, Vector3(0, 1.72, -0.7), accent, "Dome")
+	# Cab with window band and roof.
+	_box(root, Vector3(1.7, 1.3, 1.5), Vector3(0, 1.15, 1.5), body_color, "Cab")
+	_box(root, Vector3(1.76, 0.5, 1.56), Vector3(0, 1.45, 1.5), Color(0.55, 0.78, 0.88), "CabWindows")
+	_box(root, Vector3(1.84, 0.14, 1.7), Vector3(0, 1.86, 1.5), dark, "CabRoof")
+	# Cowcatcher wedge at the front.
+	_box(root, Vector3(1.5, 0.5, 0.5), Vector3(0, 0.45, -2.35), Color(0.7, 0.2, 0.15), "Cowcatcher", Vector3(-0.6, 0, 0))
+	# Wheels: three per side.
+	for sx in [-0.85, 0.85]:
+		for wz in [-1.2, 0.0, 1.2]:
+			_cyl(root, 0.34, 0.34, 0.16, Vector3(sx, 0.34, wz), dark, "Wheel", Vector3(0, 0, PR_PI_2))
+			_cyl(root, 0.13, 0.13, 0.18, Vector3(sx * 1.02, 0.34, wz), accent, "Hub", Vector3(0, 0, PR_PI_2))
+	return root
+
+
+static func build_rocket(body_color: Color) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RocketExpress"
+	var dark := Color(0.16, 0.16, 0.18)
+	var glass := Color(0.55, 0.78, 0.88)
+	var accent := Color(0.95, 0.8, 0.25)
+	# Sleek barrel body with a cone nose.
+	_cyl(root, 0.7, 0.8, 3.4, Vector3(0, 1.0, 0.2), body_color, "Barrel", Vector3(PR_PI_2, 0, 0))
+	var nose_mi := MeshInstance3D.new()
+	var nose := CylinderMesh.new()
+	nose.top_radius = 0.05
+	nose.bottom_radius = 0.7
+	nose.height = 1.1
+	nose_mi.mesh = nose
+	nose_mi.position = Vector3(0, 1.0, -2.0)
+	nose_mi.rotation = Vector3(-PR_PI_2, 0, 0)
+	var nmat := StandardMaterial3D.new()
+	nmat.albedo_color = accent
+	nmat.roughness = 0.4
+	nose_mi.set_surface_override_material(0, nmat)
+	nose_mi.name = "Nose"
+	root.add_child(nose_mi)
+	# Cockpit bubble.
+	var dome := MeshInstance3D.new()
+	var dm := SphereMesh.new()
+	dm.radius = 0.42
+	dm.height = 0.84
+	dome.mesh = dm
+	dome.position = Vector3(0, 1.75, 0.6)
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = glass
+	gmat.roughness = 0.2
+	gmat.metallic = 0.3
+	dome.set_surface_override_material(0, gmat)
+	dome.name = "Cockpit"
+	root.add_child(dome)
+	# Four stubby fins.
+	for i in range(4):
+		var ang := float(i) * PI / 2.0
+		_box(root, Vector3(0.12, 0.9, 1.2), Vector3(cos(ang) * 0.8, 1.0 + sin(ang) * 0.8, 1.6), dark, "Fin", Vector3(0, 0, ang))
+	# Tail ring.
+	_cyl(root, 0.55, 0.7, 0.4, Vector3(0, 1.0, 2.0), dark, "Tail", Vector3(PR_PI_2, 0, 0))
+	return root
+
+
 const PR_PI_2 := PI / 2.0
 
 
@@ -81,13 +154,19 @@ static func build_body(def: Dictionary) -> Node3D:
 			# polish task; procedural engines carry faces today.
 			return inst
 	var body: Node3D
-	match String(def.get("power", "steam")):
-		"diesel":
-			body = build_diesel(base_color(def))
-		"electric":
-			body = build_electric(base_color(def))
+	match String(def.get("body", "")):
+		"steam_tank":
+			body = build_steam_tank(base_color(def))
+		"rocket":
+			body = build_rocket(base_color(def))
 		_:
-			body = build_electric(base_color(def))
+			match String(def.get("power", "steam")):
+				"diesel":
+					body = build_diesel(base_color(def))
+				"electric":
+					body = build_electric(base_color(def))
+				_:
+					body = build_electric(base_color(def))
 	ModelUtil.fit_and_place(body, float(def.get("fit_length", 5.0)), 0.0)
 	attach_face(body, String(def.get("power", "steam")))
 	return body

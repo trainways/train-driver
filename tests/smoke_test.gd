@@ -32,6 +32,10 @@ func _init() -> void:
 	_test_missions()
 	_group("cargo split")
 	_test_cargo_split()
+	_group("rail rules")
+	_test_rail_logic()
+	_group("campaign")
+	_test_campaign()
 	_group("economy")
 	_test_economy()
 	_group("track geometry")
@@ -415,6 +419,45 @@ func _test_cargo_split() -> void:
 	check(b[0] == 6 and b[1] == 2, "cargo spills to second wagon")
 	var c := Train.cargo_split(0, [6])
 	check(c[0] == 0, "empty cargo")
+
+
+func _test_rail_logic() -> void:
+	# Signals drop red on approach and clear with a whistle.
+	check(RailLogic.aspect(80.0, false) == "green", "signal green far away")
+	check(RailLogic.aspect(30.0, false) == "red", "signal red on approach")
+	check(RailLogic.aspect(-10.0, false) == "green", "signal green once past")
+	check(RailLogic.aspect(30.0, true) == "green", "whistle clears the line")
+	# Running a red at speed violates; stopping or green does not.
+	check(RailLogic.ran_red("red", 4.0), "red at speed violates")
+	check(not RailLogic.ran_red("red", 0.5), "stopped at red is fine")
+	check(not RailLogic.ran_red("green", 9.0), "green never violates")
+	# Turnouts.
+	check(RailLogic.turnout_decision(true, 2.0) == "divert", "aligned + slow diverts")
+	check(RailLogic.turnout_decision(false, 2.0) == "continue", "misaligned continues on main")
+	check(RailLogic.turnout_decision(true, 9.0) == "continue", "too fast for the spur")
+	# Yard swaps only when parked there.
+	check(RailLogic.may_swap("AT_YARD", true), "swap allowed parked at yard")
+	check(not RailLogic.may_swap("loop", true), "no swapping mid-line")
+	check(not RailLogic.may_swap("AT_YARD", false), "no swapping while rolling")
+
+
+func _test_campaign() -> void:
+	var camp := Campaign.new()
+	camp.setup([
+		{"goal": "bramley", "brief": "a"},
+		{"goal": "market", "brief": "b"},
+		{"goal": Campaign.YARD_GOAL, "brief": "c"},
+	])
+	check(camp.current_goal() == "bramley", "mission order starts at first goal")
+	check(not camp.arrive("moor"), "wrong arrival does not advance")
+	check(camp.arrive("bramley"), "matching arrival completes mission 1")
+	check(camp.current_goal() == "market", "advances to mission 2")
+	check(not camp.done(), "not done yet")
+	check(camp.arrive(Campaign.YARD_GOAL) == false, "yard early does nothing")
+	camp.arrive("market")
+	check(camp.arrive(Campaign.YARD_GOAL), "yard finishes final mission")
+	check(camp.done(), "campaign complete")
+	check(camp.current_goal() == "", "no goal after completion")
 
 
 func _test_economy() -> void:

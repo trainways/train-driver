@@ -10,7 +10,7 @@ extends Camera3D
 class_name ChaseCamera
 
 
-enum Mode { CHASE, CLOSE, TOP, ORBIT, PRODUCT }
+enum Mode { FP, CHASE, CLOSE, TOP, ORBIT, PRODUCT }
 
 var mode := Mode.CHASE
 
@@ -25,9 +25,8 @@ var _orbit_a := 0.0
 
 
 func cycle_mode() -> Mode:
-	# ORBIT is reserved for the intro screen; cycling stays in the three
-	# play modes.
-	mode = (mode % 3 + 1) % 3 as Mode
+	# ORBIT/PRODUCT are reserved for screens; cycling walks the driver views.
+	mode = (mode % 4 + 1) % 4 as Mode
 	_snapped = false
 	return mode
 
@@ -49,6 +48,9 @@ func follow(train: Node3D, delta: float, override: Dictionary = {}) -> void:
 		desired_focus = override.focus
 	else:
 		match mode:
+			Mode.FP:
+				desired_pos = pos + fwd * 0.9 + Vector3.UP * 2.35
+				desired_focus = pos + fwd * 14.0 + Vector3.UP * 1.7
 			Mode.CHASE:
 				desired_pos = pos - fwd * 11.0 + Vector3.UP * 5.5
 				desired_focus = pos + fwd * 4.0 + Vector3.UP * 1.2
@@ -89,6 +91,8 @@ func follow(train: Node3D, delta: float, override: Dictionary = {}) -> void:
 
 func mode_name() -> String:
 	match mode:
+		Mode.FP:
+			return "First person"
 		Mode.CHASE:
 			return "Chase"
 		Mode.CLOSE:

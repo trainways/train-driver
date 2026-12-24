@@ -51,6 +51,11 @@ func add_contract_points(pts: int) -> void:
 	score += pts
 
 
+## Add (or subtract, floored at zero) raw points — penalties live here.
+func adjust(delta: int) -> void:
+	score = maxi(0, score + delta)
+
+
 func rank_name() -> String:
 	var name := "Driver"
 	for entry in RANKS:
