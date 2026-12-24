@@ -20,6 +20,7 @@ func _ready() -> void:
 	_add("chime", _render("_chime", 0.45))
 	_add("sad", _render("_sad", 0.6))
 	_add("tap", _render("_tap", 0.12))
+	_add("victory", _render("_victory", 0.75))
 
 
 func whistle(power: String) -> void:
@@ -104,3 +105,14 @@ func _sad(t: float) -> float:
 
 func _tap(t: float) -> float:
 	return sin(TAU * 660.0 * t) * _env(t, 0.002, 30.0) * 0.6
+
+
+## A small, tasteful fanfare: four rising notes, soft attack, quick decay.
+func _victory(t: float) -> float:
+	var s := 0.0
+	var notes := [523.0, 659.0, 784.0, 1046.0]
+	for i in range(notes.size()):
+		var start := float(i) * 0.13
+		if t >= start:
+			s += sin(TAU * notes[i] * (t - start)) * _env(t - start, 0.01, 6.0) * 0.5
+	return s * 0.5

@@ -16,7 +16,7 @@ func _ready() -> void:
 
 
 const MAP_W := 1080.0
-const MAP_H := 640.0
+const MAP_H := 520.0
 const MARGIN := 70.0
 
 var _dim: ColorRect
@@ -41,7 +41,7 @@ func build(polylines: Array, markers: Array) -> void:
 	_map = Control.new()
 	_map.custom_minimum_size = Vector2(MAP_W, MAP_H)
 	add_child(_map)
-	_place_centred(_map, 0.42)
+	_place_centred(_map, 0.50)
 	_map.draw.connect(_on_draw)
 
 	var mn := Vector2(INF, INF)
@@ -94,8 +94,8 @@ func build(polylines: Array, markers: Array) -> void:
 	_begin_btn.anchor_right = 0.5
 	_begin_btn.offset_left = -210.0
 	_begin_btn.offset_right = 210.0
-	_begin_btn.offset_top = 620.0
-	_begin_btn.offset_bottom = 712.0
+	_begin_btn.offset_top = 700.0
+	_begin_btn.offset_bottom = 792.0
 
 
 func show_briefing(number: int, total: int, brief: String) -> void:
@@ -103,8 +103,9 @@ func show_briefing(number: int, total: int, brief: String) -> void:
 	for l in _text_labels:
 		(l as Node).queue_free()
 	_text_labels.clear()
-	_add_text("Mission %d of %d" % [number, total], Vector2(110, 40), 26, Color(0.9, 0.95, 1.0))
-	_add_text(brief, Vector2(110, 78), 22, Color(0.8, 0.85, 0.9))
+	# Instructions live in their own banner ABOVE the schematic — never on it.
+	_add_banner("Mission %d of %d" % [number, total], Vector2(110, 26), 28, Color(0.9, 0.95, 1.0))
+	_add_banner(brief, Vector2(110, 66), 22, Color(0.8, 0.85, 0.9))
 	for m in _marks_2d:
 		if String(m.kind) == "station" and String(m.label) != "":
 			_add_text(String(m.label), (m.p as Vector2) + Vector2(14, -10), 17, Color(0.85, 0.9, 0.95))
@@ -136,6 +137,21 @@ func _add_text(text: String, pos: Vector2, size: int, color: Color) -> void:
 	l.add_theme_constant_override("outline_size", 6)
 	l.position = pos
 	_map.add_child(l)
+	_text_labels.append(l)
+
+
+## Screen-space banner text (briefings): lives on the overlay itself, so it
+## never rides along with the schematic underneath.
+func _add_banner(text: String, pos: Vector2, size: int, color: Color) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.add_theme_constant_override("outline_size", 8)
+	l.position = pos
+	l.custom_minimum_size = Vector2(MAP_W - 220.0, 0)
+	add_child(l)
 	_text_labels.append(l)
 
 

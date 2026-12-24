@@ -52,8 +52,10 @@ func follow(train: Node3D, delta: float, override: Dictionary = {}) -> void:
 				desired_pos = pos + fwd * 0.9 + Vector3.UP * 2.35
 				desired_focus = pos + fwd * 14.0 + Vector3.UP * 1.7
 			Mode.CHASE:
-				desired_pos = pos - fwd * 11.0 + Vector3.UP * 5.5
-				desired_focus = pos + fwd * 4.0 + Vector3.UP * 1.2
+				# Elevated and pulled back far enough that the whole consist
+				# reads in frame — engines included, face-on.
+				desired_pos = pos - fwd * 15.0 + Vector3.UP * 7.2
+				desired_focus = pos + fwd * 3.0 + Vector3.UP * 1.0
 			Mode.CLOSE:
 				desired_pos = pos - fwd * 4.5 + Vector3.UP * 3.2
 				desired_focus = pos + fwd * 6.0 + Vector3.UP * 1.0

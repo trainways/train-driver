@@ -115,7 +115,13 @@ func _resolve(err_abs: float, train: Dictionary, ctx: Dictionary) -> Dictionary:
 		"boarded": 0,
 		"delivered_cargo": 0,
 		"loaded": 0,
+		"fine": 0,
+		"accuracy": 100,
 	}
+	# How squarely the mark was hit: 100% dead centre, 0% at the zone edge.
+	result["accuracy"] = clampi(int(round(100.0 * (1.0 - minf(err_abs / maxf(zone_half, 0.1), 1.0)))), 0, 100)
+	if grade == "ok":
+		result["fine"] = 5
 	var coins := 0
 
 	# Cargo follows the network's roles: sources load crates, sinks accept

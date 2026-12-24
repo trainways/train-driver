@@ -106,6 +106,11 @@ var _yard_board: Label3D = null
 var _blink_t := 0.0
 var _points_toast_done := false
 var _yard_counted := false
+## Stop-discipline learning phase: warnings first, fines once learned.
+const LEARNING_STOPS := 6
+var _stops_resolved := 0
+var _idle_t := 0.0
+var _idle_fined := false
 
 
 func _ready() -> void:
@@ -711,6 +716,8 @@ func _park_at_terminus() -> void:
 		if campaign.arrive(Campaign.YARD_GOAL):
 			scoring.add_contract_points(25)
 			audio.play("chime")
+			hud.celebrate("MISSION COMPLETE!", Color(1.0, 0.9, 0.4))
+			audio.play("victory")
 			hud.toast("Mission complete! The Yard job done.", Color(1.0, 0.9, 0.4))
 			if not campaign.done():
 				_show_briefing()
@@ -801,7 +808,8 @@ func _place_frame(place: Dictionary) -> Dictionary:
 			if meta.is_empty():
 				return {}
 			var c: LineCurve = meta.get("curve", curve)
-			return c.frame_at(float(meta.s_stop) + float(place.get("along", 0.0)))
+			# `along` is applied by _build_crew for every placement kind.
+			return c.frame_at(float(meta.s_stop))
 	return {}
 
 
@@ -1054,6 +1062,25 @@ func _tick_stations(dt: float) -> void:
 		if dl <= st.logic.zone_half and train.sim.v <= st.logic.stop_speed:
 			stopped = st.logic
 	_apply_task(stopped)
+	_tick_idle_discipline(dt, stopped)
+
+
+## Stopping mid-line (nowhere near a platform) is bad manners: a nudge
+## while learning, a fine once you've earned better.
+func _tick_idle_discipline(dt: float, stopped: StationLogic) -> void:
+	if _mode == "run" and stopped == null and train.sim.v <= 0.05:
+		_idle_t += dt
+		if _idle_t >= 2.0 and not _idle_fined:
+			_idle_fined = true
+			if _stops_resolved <= LEARNING_STOPS:
+				hud.toast("Trains don't park on the line! Roll on.", Color(0.85, 0.9, 1.0))
+			else:
+				scoring.adjust(-5)
+				hud.toast("Stopping mid-line costs -5 pts.", Color(1.0, 0.7, 0.6))
+	else:
+		_idle_t = 0.0
+		if train.sim.v > 0.5 or stopped != null:
+			_idle_fined = false
 
 
 func _apply_task(stopped: StationLogic) -> void:
@@ -1133,7 +1160,8 @@ func _on_task_pressed() -> void:
 				var total := _task_coins * _task_needed
 				_task_taps = 0
 				hud.toast("Task done at %s! +%d coins" % [_task_station.station_name, total], Color(0.7, 1.0, 0.7))
-				audio.play("chime")
+				hud.celebrate("TASK DONE!", Color(0.7, 1.0, 0.7))
+				audio.play("victory")
 
 
 func _handle_station_event(ev: Dictionary) -> void:
@@ -1155,10 +1183,25 @@ func _handle_station_event(ev: Dictionary) -> void:
 			var delivered_now := int(ev.get("delivered_pax", 0)) + int(ev.get("delivered_cargo", 0))
 			if delivered_now > 0:
 				coins += int(economy.loco_def(economy.locomotive).get("charm", 0))
-			var pop_text := "%s stop! +%d" % [grade.capitalize(), pts]
+			var acc := clampi(int(ev.get("accuracy", 100)), 0, 100)
+			var pop_text := "%s stop! +%d · %d%% mark" % [grade.capitalize(), pts, acc]
 			if coins > 0:
 				pop_text += "  +%dc" % coins
 			train.pop(pop_text, pop_color)
+			_stops_resolved += 1
+			if acc >= 90:
+				hud.celebrate("BULLSEYE %d%%" % acc, Color(1.0, 0.9, 0.4))
+				audio.play("victory")
+			elif grade == "perfect":
+				hud.celebrate("PERFECT STOP", Color(0.7, 1.0, 0.6))
+			# Early/late stops: a warning while learning, a fine afterwards.
+			var fine := int(ev.get("fine", 0))
+			if fine > 0:
+				if _stops_resolved <= LEARNING_STOPS:
+					hud.toast("Gentle! Settle inside the white band next time.", Color(0.85, 0.9, 1.0))
+				else:
+					scoring.adjust(-fine)
+					hud.toast("Off the mark — -%d pts" % fine, Color(1.0, 0.7, 0.6))
 			if scoring.streak >= 2:
 				hud.toast("Stop streak x%d!" % scoring.streak, Color(1.0, 0.75, 0.3))
 			var sid := String(ev.get("station", ""))
@@ -1167,11 +1210,14 @@ func _handle_station_event(ev: Dictionary) -> void:
 				economy.add_coins(int(comp.coins))
 				scoring.add_contract_points(int(comp.points))
 				hud.toast("%s +%d coins" % [String(comp.text), int(comp.coins)], Color(1.0, 0.95, 0.6))
-				audio.play("chime")
+				hud.celebrate("CONTRACT COMPLETE!", Color(0.7, 0.95, 1.0))
+				audio.play("victory")
 				_advance_hint(4)
 			if campaign.arrive(sid):
 				scoring.add_contract_points(25)
 				audio.play("chime")
+				hud.celebrate("MISSION COMPLETE!", Color(1.0, 0.9, 0.4))
+				audio.play("victory")
 				hud.toast("Mission complete! +25 pts", Color(1.0, 0.9, 0.4))
 				if campaign.done():
 					hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))

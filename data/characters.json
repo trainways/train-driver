@@ -84,6 +84,29 @@
           "on": {"departed": {"target": "playing", "bump": {"spins": 1}, "actions": ["pick_favourite"]}}
         }
       }
+    },
+    "townsfolk": {
+      "initial": "mixing",
+      "context": {},
+      "states": {
+        "mixing": {
+          "after": [{"in": 7.0, "target": "chattering"}],
+          "on": {"train_near": {"target": "watching", "guard": {"op": "lt", "a": "speed", "b": 10.0}}}
+        },
+        "chattering": {
+          "entry": ["say"],
+          "after": [{"in": 5.0, "target": "strolling"}],
+          "on": {"train_gone": {"target": "mixing"}}
+        },
+        "strolling": {
+          "entry": ["stroll"],
+          "after": [{"in": 3.5, "target": "mixing"}]
+        },
+        "watching": {
+          "entry": ["stand_up"],
+          "after": [{"in": 6.0, "target": "mixing"}]
+        }
+      }
     }
   },
   "crew": [
@@ -105,6 +128,24 @@
       "machine": "turntable_boy",
       "model": "npc_villager",
       "place": {"kind": "terminus", "along": -7.0, "side": 1}
+    },
+    {
+      "id": "folk_central",
+      "machine": "townsfolk",
+      "model": "npc_villager2",
+      "place": {"kind": "station", "station": "central", "along": 10.0, "side": -1}
+    },
+    {
+      "id": "folk_market",
+      "machine": "townsfolk",
+      "model": "npc_villager",
+      "place": {"kind": "station", "station": "market", "along": -8.0, "side": 1}
+    },
+    {
+      "id": "folk_granite",
+      "machine": "townsfolk",
+      "model": "npc_villager2",
+      "place": {"kind": "station", "station": "granite", "along": 6.0, "side": -1}
     }
   ]
 }

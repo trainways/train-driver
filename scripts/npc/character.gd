@@ -15,6 +15,8 @@ var anchor_pos := Vector3.ZERO
 var _model: Node3D = null
 var _flag_pivot: Node3D = null
 var _flag_mat: StandardMaterial3D = null
+var _bubble: Label3D = null
+var _say_tween: Tween = null
 var _rng := RandomNumberGenerator.new()
 var _in_zone := false
 var _dance_tween: Tween = null
@@ -91,6 +93,16 @@ func _build_visual(def: Dictionary) -> void:
 		_flag_mat.albedo_color = Color(0.9, 0.75, 0.2)
 		cloth.material_override = _flag_mat
 		_flag_pivot.add_child(cloth)
+	# Thought bubbles: little word-pops above the head (pictures not prose).
+	_bubble = Label3D.new()
+	_bubble.font_size = 44
+	_bubble.pixel_size = 0.014
+	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bubble.outline_size = 10
+	_bubble.modulate = Color(1, 1, 1, 0)
+	_bubble.position = Vector3(0, 2.45, 0)
+	_bubble.text = ""
+	add_child(_bubble)
 	anchor_pos = global_position
 
 
@@ -112,6 +124,8 @@ func _register_actions() -> void:
 	machine.register_action("celebrate", _celebrate)
 	machine.register_action("calm_down", _slouch_reset)
 	machine.register_action("pick_favourite", _pick_favourite)
+	machine.register_action("say", _say)
+	machine.register_action("stroll", _stroll)
 
 
 ## ---- little moves (all Tweens, settled poses kept tidy) ---------------------
@@ -205,6 +219,39 @@ func _celebrate() -> void:
 func _pick_favourite(_m: FsmMachine, _i: Dictionary) -> void:
 	var picks := ["bow", "juggle", "cartwheel"]
 	machine.context["favourite"] = picks[_rng.randi_range(0, picks.size() - 1)]
+
+
+## A little thought-pop above the head: words kids can read, never prose.
+const CHATTER := ["hello!", "lovely day!", "yum!", "zoom zoom!", "nice engine!", "all aboard!", "hee hee!", "toot toot!"]
+
+
+func _say(_m: FsmMachine, _i: Dictionary) -> void:
+	if _bubble == null:
+		return
+	if _say_tween != null and _say_tween.is_valid():
+		_say_tween.kill()
+	_bubble.text = CHATTER[_rng.randi_range(0, CHATTER.size() - 1)]
+	_bubble.modulate.a = 0.0
+	_bubble.scale = Vector3.ONE * 0.4
+	_say_tween = create_tween()
+	_say_tween.tween_property(_bubble, "modulate:a", 1.0, 0.18)
+	_say_tween.parallel().tween_property(_bubble, "scale", Vector3.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_say_tween.tween_interval(2.2)
+	_say_tween.tween_property(_bubble, "modulate:a", 0.0, 0.35)
+
+
+## Amble along the platform in little hops, then settle back where we started.
+func _stroll(_m: FsmMachine, _i: Dictionary) -> void:
+	if _model == null:
+		return
+	var tw := create_tween()
+	var sign := 1.0 if _rng.randf() < 0.5 else -1.0
+	for step in range(4):
+		var target_x := sign * 1.1 if step % 2 == 0 else 0.0
+		tw.tween_property(_model, "position:x", target_x, 0.42)
+		tw.parallel().tween_property(_model, "position:y", 0.14, 0.21)
+		tw.parallel().tween_property(_model, "position:y", 0.0, 0.21)
+		sign = -sign
 
 
 func _refresh_flag(_m: FsmMachine, info: Dictionary) -> void:

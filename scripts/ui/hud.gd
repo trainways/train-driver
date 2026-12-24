@@ -51,6 +51,8 @@ var _shop_title: Label
 var _task_btn: Button
 var _contract_panel: PanelContainer
 var _contract_buttons: Array = []
+## True while gameplay screens own the view (false during intro/briefings).
+var _play_ui_on := true
 var _overlay: ColorRect
 
 var _last_gas := false
@@ -250,7 +252,8 @@ func _stylised_button(parent: Node, text: String, icon_kind: String, base: Color
 
 ## Hide or show every play control (intro / modal screens take these away).
 func set_play_ui(visible: bool) -> void:
-	for n in [_stats_panel, _pedals_box, _side_box, _centre_col, _ticker, _contract_panel]:
+	_play_ui_on = visible
+	for n in [_stats_panel, _pedals_box, _side_box, _centre_col, _ticker, _contract_panel, _hint_panel]:
 		if n != null:
 			(n as CanvasItem).visible = visible
 
@@ -391,7 +394,7 @@ func _build_centre_column(root: Control) -> void:
 	_place_rect(_task_btn, Vector2(0.5, 1), Vector2(320, 70), Vector2(0, 150))
 
 	_hint_panel = PanelContainer.new()
-	col.add_child(_hint_panel)
+	root.add_child(_hint_panel)
 	var hsb := StyleBoxFlat.new()
 	hsb.bg_color = Color(0.1, 0.12, 0.16, 0.75)
 	hsb.corner_radius_top_left = 14
@@ -403,9 +406,20 @@ func _build_centre_column(root: Control) -> void:
 	hsb.content_margin_top = 10.0
 	hsb.content_margin_bottom = 10.0
 	_hint_panel.add_theme_stylebox_override("panel", hsb)
-	_hint_label = _make_label(_hint_panel, "", 26, Color(1.0, 0.98, 0.85))
+	_hint_label = _make_label(_hint_panel, "", 24, Color(1.0, 0.98, 0.85))
 	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint_label.custom_minimum_size = Vector2(430, 0)
+	_hint_label.custom_minimum_size = Vector2(400, 0)
+	# Calm lane under the coins bar: instructions never collide with the
+	# task pill (bottom centre), contracts (top right) or the map screens.
+	_hint_panel.anchor_left = 0.0
+	_hint_panel.anchor_right = 0.0
+	_hint_panel.anchor_top = 0.40
+	_hint_panel.anchor_bottom = 0.40
+	_hint_panel.offset_left = 14.0
+	_hint_panel.offset_right = 470.0
+	_hint_panel.offset_top = 0.0
+	_hint_panel.offset_bottom = 116.0
+	_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint_panel.visible = false
 
 	var speed_row := HBoxContainer.new()
@@ -604,6 +618,39 @@ func toast(text: String, color := Color.WHITE) -> void:
 	_ticker_queue.append({"text": text, "color": color})
 
 
+## Big centred flourish that pops in, holds, then sweeps off the top —
+## reserved for things worth celebrating (missions, contracts, bullseyes).
+func celebrate(text: String, color := Color(1.0, 0.9, 0.4)) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 50)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 10)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.anchor_left = 0.5
+	l.anchor_right = 0.5
+	l.anchor_top = 0.30
+	l.anchor_bottom = 0.30
+	l.offset_left = -450.0
+	l.offset_right = 450.0
+	l.offset_top = -46.0
+	l.offset_bottom = 46.0
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.pivot_offset = Vector2(450.0, 46.0)
+	l.scale = Vector2(0.4, 0.4)
+	l.modulate.a = 0.0
+	add_child(l)
+	var tw := create_tween()
+	tw.tween_property(l, "modulate:a", 1.0, 0.15)
+	tw.parallel().tween_property(l, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.85)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.5)
+	tw.parallel().tween_property(l, "offset_top", -298.0, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(l, "offset_bottom", -206.0, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.tween_callback(l.queue_free)
+
+
 func set_pedal_label(text: String) -> void:
 	if _gas_btn != null:
 		_gas_btn.text = text
@@ -620,7 +667,8 @@ func set_station_task(text: String) -> void:
 func set_contracts(a: String, b: String) -> void:
 	if _contract_panel == null:
 		return
-	var show := a != "" and b != ""
+	# Offers never peer out from behind a briefing or intro screen.
+	var show := a != "" and b != "" and _play_ui_on
 	_contract_panel.visible = show
 	if show:
 		(_contract_buttons[0] as Button).text = a
