@@ -58,6 +58,66 @@ static func generate(curve: LineCurve, cfg: Dictionary, keep_out: Array) -> Arra
 				"scale": rng.randf_range(0.8, 1.3),
 			})
 			added += 1
+
+	# Pasture & fields: big soft ground patches tinted per region palette,
+	# fenced fields with livestock and hay nearby, windmills on the rise.
+	var palettes: Array = cfg.get("patch_colors", [])
+	if not palettes.is_empty():
+		for i in range(int(cfg.get("patches", 0))):
+			var ang2 := rng.randf() * TAU
+			var rad2 := sqrt(rng.randf()) * radius
+			var pp := Vector3(cos(ang2) * rad2, 0.0, sin(ang2) * rad2)
+			if curve.distance_to(pp) < 12.0 or _inside_keep_out(pp, keep_out):
+				continue
+			var pal: Array = palettes[rng.randi_range(0, palettes.size() - 1)]
+			out.append({
+				"kind": "patch",
+				"pos": pp,
+				"rot_y": rng.randf() * TAU,
+				"scale": rng.randf_range(0.8, 1.5),
+				"color": [float(pal[0]), float(pal[1]), float(pal[2])],
+			})
+	var farm: Dictionary = cfg.get("farm_counts", {})
+	var fields_wanted := int(farm.get("fields", 0))
+	var field_spots: Array = []
+	var added_f := 0
+	var tries_f := 0
+	while added_f < fields_wanted and tries_f < fields_wanted * 120:
+		tries_f += 1
+		var ang3 := rng.randf() * TAU
+		var rad3 := sqrt(rng.randf()) * radius * 0.9
+		var fp := Vector3(cos(ang3) * rad3, 0.0, sin(ang3) * rad3)
+		if curve.distance_to(fp) < 22.0 or _inside_keep_out(fp, keep_out):
+			continue
+		if _too_close(fp, field_spots, 46.0):
+			continue
+		field_spots.append(fp)
+		added_f += 1
+		var fw := rng.randf_range(16.0, 26.0)
+		var fd := rng.randf_range(12.0, 20.0)
+		out.append({"kind": "field", "pos": fp, "rot_y": rng.randf() * TAU,
+			"scale": 1.0, "size": [fw, fd],
+			"wheat": rng.randf() < 0.5})
+		# Livestock and hay gather around their own fields.
+		var beasts := maxi(1, int(farm.get("cows", 0)) / maxf(fields_wanted, 1) + int(farm.get("sheep", 0)) / maxf(fields_wanted, 1))
+		for b in range(beasts):
+			var bp := fp + Vector3(rng.randf_range(-fw, fw) * 0.5, 0, rng.randf_range(-fd, fd) * 0.5)
+			if curve.distance_to(bp) > 8.0 and not _inside_keep_out(bp, keep_out):
+				out.append({"kind": "cow" if rng.randf() < 0.6 else "sheep", "pos": bp,
+					"rot_y": rng.randf() * TAU, "scale": rng.randf_range(0.9, 1.15)})
+		for h in range(maxi(1, int(farm.get("hay", 0)) / maxf(fields_wanted, 1))):
+			var hp := fp + Vector3(rng.randf_range(-fw, fw) * 0.6, 0, rng.randf_range(-fd, fd) * 0.6)
+			if curve.distance_to(hp) > 7.0 and not _inside_keep_out(hp, keep_out):
+				out.append({"kind": "hay", "pos": hp, "rot_y": rng.randf() * TAU, "scale": rng.randf_range(0.85, 1.2)})
+	for wi in range(int(farm.get("windmills", 0))):
+		# A few tries per mill: open country is scarce inside a closed loop.
+		for attempt in range(12):
+			var wa := rng.randf() * TAU
+			var wr := rng.randf_range(radius * 0.35, radius * 0.9)
+			var wp := Vector3(cos(wa) * wr, 0.0, sin(wa) * wr)
+			if curve.distance_to(wp) > 18.0 and not _inside_keep_out(wp, keep_out):
+				out.append({"kind": "windmill", "pos": wp, "rot_y": rng.randf() * TAU, "scale": 1.0})
+				break
 	return out
 
 

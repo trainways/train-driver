@@ -220,14 +220,29 @@
       }
     },
     "townsfolk": {
-      "initial": "mixing",
+      "initial": "mingling",
       "context": {},
       "states": {
-        "mixing": {
+        "mingling": {
+          "entry": [
+            "look_around"
+          ],
           "after": [
             {
-              "in": 7.0,
-              "target": "chattering"
+              "in": 2.6,
+              "target": "gossiping",
+              "guard": "has_friend"
+            },
+            {
+              "in": 3.4,
+              "target": "strolling"
+            },
+            {
+              "in": 5.0,
+              "target": "mingling",
+              "actions": [
+                "look_around"
+              ]
             }
           ],
           "on": {
@@ -236,48 +251,60 @@
               "guard": {
                 "op": "lt",
                 "a": "speed",
-                "b": 10.0
+                "b": 12.0
               }
-            }
-          }
-        },
-        "chattering": {
-          "entry": [
-            "say"
-          ],
-          "after": [
-            {
-              "in": 5.0,
-              "target": "strolling"
-            }
-          ],
-          "on": {
-            "train_gone": {
-              "target": "mixing"
             }
           }
         },
         "strolling": {
           "entry": [
-            "stroll"
+            "walk"
           ],
           "after": [
             {
-              "in": 3.5,
-              "target": "mixing"
+              "in": 2.6,
+              "target": "mingling"
             }
           ]
         },
-        "watching": {
+        "gossiping": {
           "entry": [
-            "stand_up"
+            "chat"
           ],
           "after": [
             {
-              "in": 6.0,
-              "target": "mixing"
+              "in": 4.2,
+              "target": "mingling"
             }
-          ]
+          ],
+          "on": {
+            "train_gone": {
+              "target": "mingling"
+            }
+          }
+        },
+        "watching": {
+          "entry": [
+            "face_train"
+          ],
+          "after": [
+            {
+              "in": 2.4,
+              "target": "watching",
+              "actions": [
+                "chatter_pop"
+              ]
+            },
+            {
+              "in": 6.0,
+              "target": "mingling"
+            }
+          ],
+          "on": {
+            "train_gone": {
+              "target": "mingling"
+            }
+          }
         }
       }
     },

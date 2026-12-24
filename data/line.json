@@ -197,6 +197,66 @@
       "station": "depot",
       "along": 4.0,
       "lateral": 3.4
+    },
+    {
+      "model": "npc_villager2",
+      "station": "granite",
+      "along": -4.0,
+      "lateral": 3.2,
+      "hat": "cap"
+    },
+    {
+      "model": "npc_villager",
+      "station": "granite",
+      "along": 8.0,
+      "lateral": 3.4,
+      "scale": 0.66,
+      "hat": "straw"
+    },
+    {
+      "model": "npc_villager2",
+      "station": "moor",
+      "along": 5.0,
+      "lateral": 3.2,
+      "hat": "beanie"
+    },
+    {
+      "model": "npc_villager",
+      "station": "central",
+      "along": -9.0,
+      "lateral": 3.4,
+      "scale": 0.7,
+      "hat": "beanie"
+    },
+    {
+      "model": "npc_villager2",
+      "station": "market",
+      "along": -6.0,
+      "lateral": 3.2,
+      "hat": "straw"
+    },
+    {
+      "model": "npc_villager",
+      "station": "depot",
+      "along": -5.0,
+      "lateral": 3.2,
+      "scale": 0.64,
+      "hat": "cap"
+    },
+    {
+      "model": "npc_villager2",
+      "station": "bramley",
+      "along": 6.0,
+      "lateral": 3.4,
+      "hat": "cap"
+    },
+    {
+      "model": "npc_villager",
+      "station": "pit",
+      "along": -6.0,
+      "lateral": 3.2,
+      "scale": 0.68,
+      "hat": "straw"
     }
   ],
   "scatter": {

@@ -33,16 +33,23 @@ var _t := 0.0
 ## route. markers: [{pos: Vector3, kind: String, color: Color, label: String, goal: bool}]
 func build(polylines: Array, markers: Array) -> void:
 	layer = 30
-	_dim = ColorRect.new()
-	_dim.color = Color(0.03, 0.04, 0.06, 0.78)
-	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(_dim)
+	# Rebuilds replace everything: stale lines or dots would ghost through.
+	_lines_2d.clear()
+	_marks_2d.clear()
+	_goal_2d = Vector2.INF
+	if _dim == null:
+		_dim = ColorRect.new()
+		_dim.color = Color(0.03, 0.04, 0.06, 0.78)
+		_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(_dim)
 
-	_map = Control.new()
-	_map.custom_minimum_size = Vector2(MAP_W, MAP_H)
-	add_child(_map)
+	if _map == null:
+		_map = Control.new()
+		_map.custom_minimum_size = Vector2(MAP_W, MAP_H)
+		add_child(_map)
 	_place_centred(_map, 0.50)
-	_map.draw.connect(_on_draw)
+	if not _map.draw.is_connected(_on_draw):
+		_map.draw.connect(_on_draw)
 
 	var mn := Vector2(INF, INF)
 	var mx := Vector2(-INF, -INF)
@@ -75,31 +82,157 @@ func build(polylines: Array, markers: Array) -> void:
 			"kind": String(m.get("kind", "station")),
 			"color": m.get("color", Color.WHITE),
 			"label": String(m.get("label", "")),
+			"detail": String(m.get("detail", "")),
 		})
 		if bool(m.get("goal", false)):
 			_goal_2d = p2
 	_layout_labels()
 
-	_begin_btn = Button.new()
-	_begin_btn.text = "BEGIN THE RUN"
-	_begin_btn.focus_mode = Control.FOCUS_NONE
-	_begin_btn.add_theme_font_size_override("font_size", 34)
-	_begin_btn.custom_minimum_size = Vector2(420, 92)
+	if _begin_btn == null:
+		_begin_btn = Button.new()
+		_begin_btn.text = "BEGIN THE RUN"
+		_begin_btn.focus_mode = Control.FOCUS_NONE
+		_begin_btn.add_theme_font_size_override("font_size", 34)
+		_begin_btn.custom_minimum_size = Vector2(420, 92)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.25, 0.62, 0.3)
+		sb.corner_radius_top_left = 20
+		sb.corner_radius_top_right = 20
+		sb.corner_radius_bottom_left = 20
+		sb.corner_radius_bottom_right = 20
+		_begin_btn.add_theme_stylebox_override("normal", sb)
+		_begin_btn.pressed.connect(func() -> void: begin_pressed.emit())
+		add_child(_begin_btn)
+		_begin_btn.anchor_left = 0.5
+		_begin_btn.anchor_right = 0.5
+		_begin_btn.offset_left = -210.0
+		_begin_btn.offset_right = 210.0
+		_begin_btn.offset_top = 700.0
+		_begin_btn.offset_bottom = 792.0
+
+	# Hover + click: rings on the schematic, a story card for the chosen dot.
+	if not _map.gui_input.is_connected(_on_map_gui):
+		_map.gui_input.connect(_on_map_gui)
+		_dim.gui_input.connect(func(_ev: InputEvent) -> void: _clear_selection())
+	if _card == null:
+		_build_detail_card()
+
+
+## The little parchment card that tells you what a chosen dot means.
+var _card: PanelContainer
+var _card_name: Label
+var _card_detail: Label
+
+
+func _build_detail_card() -> void:
+	_card = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.25, 0.62, 0.3)
-	sb.corner_radius_top_left = 20
-	sb.corner_radius_top_right = 20
-	sb.corner_radius_bottom_left = 20
-	sb.corner_radius_bottom_right = 20
-	_begin_btn.add_theme_stylebox_override("normal", sb)
-	_begin_btn.pressed.connect(func() -> void: begin_pressed.emit())
-	add_child(_begin_btn)
-	_begin_btn.anchor_left = 0.5
-	_begin_btn.anchor_right = 0.5
-	_begin_btn.offset_left = -210.0
-	_begin_btn.offset_right = 210.0
-	_begin_btn.offset_top = 700.0
-	_begin_btn.offset_bottom = 792.0
+	sb.bg_color = Color(0.09, 0.11, 0.15, 0.95)
+	sb.corner_radius_top_left = 16
+	sb.corner_radius_top_right = 16
+	sb.corner_radius_bottom_left = 16
+	sb.corner_radius_bottom_right = 16
+	sb.border_width_bottom = 4
+	sb.border_color = Color(0.95, 0.8, 0.3)
+	sb.content_margin_left = 22.0
+	sb.content_margin_right = 22.0
+	sb.content_margin_top = 12.0
+	sb.content_margin_bottom = 14.0
+	_card.add_theme_stylebox_override("panel", sb)
+	_map.add_child(_card)
+	_card.anchor_left = 0.0
+	_card.anchor_right = 1.0
+	_card.anchor_top = 1.0
+	_card.anchor_bottom = 1.0
+	_card.offset_left = 40.0
+	_card.offset_right = -40.0
+	_card.offset_top = -128.0
+	_card.offset_bottom = -14.0
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	_card.add_child(box)
+	_card_name = Label.new()
+	_card_name.add_theme_font_size_override("font_size", 27)
+	_card_name.add_theme_color_override("font_color", Color(0.98, 0.9, 0.55))
+	box.add_child(_card_name)
+	_card_detail = Label.new()
+	_card_detail.add_theme_font_size_override("font_size", 20)
+	_card_detail.add_theme_color_override("font_color", Color(0.88, 0.92, 0.97))
+	_card_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_card_detail)
+	_card.visible = false
+
+
+var _hover := -1
+var _sel := -1
+
+
+## Marker under the pointer, if any (generous radius — touch-first).
+func _marker_at(pos: Vector2) -> int:
+	var best := -1
+	var best_d := 26.0
+	for i in range(_marks_2d.size()):
+		var d := pos.distance_to(_marks_2d[i].p as Vector2)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func _on_map_gui(ev: InputEvent) -> void:
+	var mm := ev as InputEventMouseMotion
+	if mm != null:
+		var h := _marker_at(mm.position)
+		if h != _hover:
+			_hover = h
+			_map.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if h >= 0 else Control.CURSOR_ARROW
+			_map.queue_redraw()
+		return
+	var mb := ev as InputEventMouseButton
+	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+		var hit := _marker_at(mb.position)
+		if hit >= 0:
+			_sel = hit
+			_show_card(hit)
+		else:
+			_clear_selection()
+		_map.queue_redraw()
+
+
+func _show_card(idx: int) -> void:
+	var m: Dictionary = _marks_2d[idx]
+	var name_txt := String(m.label)
+	if name_txt == "":
+		match String(m.kind):
+			"signal":
+				name_txt = "Signal"
+			"crossing":
+				name_txt = "Level crossing"
+			"points":
+				name_txt = "Interchange points"
+			"turntable":
+				name_txt = "Turntable"
+			"yard":
+				name_txt = "THE YARD"
+			_:
+				name_txt = String(m.kind).capitalize()
+	_card_name.text = name_txt
+	var detail := String(m.detail)
+	if detail == "":
+		detail = "A stop on the line." if String(m.kind) == "station" else "Look — no work here, just railway."
+	_card_detail.text = detail
+	_card.visible = true
+
+
+func _clear_selection() -> void:
+	if _sel >= 0 or (_card != null and _card.visible):
+		_sel = -1
+		if _card != null:
+			_card.visible = false
+		if _map != null:
+			_map.queue_redraw()
 
 
 ## Nudge station names into free air: try six offsets around each dot, keep
@@ -145,6 +278,10 @@ func _layout_labels() -> void:
 
 func show_briefing(number: int, total: int, brief: String) -> void:
 	visible = true
+	_sel = -1
+	_hover = -1
+	if _card != null:
+		_card.visible = false
 	for l in _text_labels:
 		(l as Node).queue_free()
 	_text_labels.clear()
@@ -243,3 +380,9 @@ func _on_draw() -> void:
 		var r := 15.0 + sin(_t * 4.0) * 3.0
 		_map.draw_circle(_goal_2d, r, Color(1.0, 0.85, 0.3))
 		_map.draw_circle(_goal_2d, r - 5.0, Color(0.1, 0.12, 0.16))
+	# Hover halo + selected pulse — the map answers your finger.
+	if _hover >= 0 and _hover < _marks_2d.size():
+		_map.draw_arc(_marks_2d[_hover].p as Vector2, 14.0, 0.0, TAU, 30, Color(1, 1, 1, 0.85), 3.0)
+	if _sel >= 0 and _sel < _marks_2d.size():
+		var sr := 17.0 + sin(_t * 5.0) * 1.5
+		_map.draw_arc(_marks_2d[_sel].p as Vector2, sr, 0.0, TAU, 34, Color(0.95, 0.8, 0.3), 4.0)

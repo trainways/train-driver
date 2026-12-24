@@ -50,6 +50,16 @@ func _init() -> void:
 	_test_track_meshes()
 	_group("model fitting")
 	_test_model_fit()
+	_group("biomes & variety")
+	_test_biomes()
+	_test_scatter_farm()
+	_group("trackbed regions")
+	_test_bed_regions()
+	_group("farm props & hats")
+	_test_farm_props()
+	_test_hats()
+	_group("playtest bench")
+	_test_playtest_menu()
 
 	print("")
 	if failures == 0:
@@ -923,3 +933,186 @@ func _test_model_fit() -> void:
 	check_near(aabb2.size.y, 3.0, 1e-2, "height fit works on Y axis")
 	inst.free()
 	inst2.free()
+
+# ---------------------------------------------------- biomes & regional variety
+
+func _test_biomes() -> void:
+	var b: Dictionary = _json("res://data/biomes.json")
+	check(b is Dictionary and not b.is_empty(), "biomes.json parses")
+	var list: Array = b.get("biomes", [])
+	check(not list.is_empty(), "at least one biome declared")
+	# Main-line biomes must tile the route end to end without gaps.
+	var mains: Array = []
+	for e in list:
+		if String(e.get("route", "main")) == "main":
+			mains.append(e)
+	mains.sort_custom(func(a, b2) -> bool: return float(a.t0) < float(b2.t0))
+	check(not mains.is_empty(), "main line has biome regions")
+	if mains.is_empty():
+		return
+	check_near(float(mains[0].get("t0", -1)), 0.0, 1e-6, "biomes start at the beginning")
+	check_near(float(mains[mains.size() - 1].get("t1", -1)), 1.0, 1e-6, "biomes cover to the end")
+	for i in range(1, mains.size()):
+		check_near(float(mains[i].get("t0", 9)), float(mains[i - 1].get("t1", -9)), 1e-6,
+			"biome %d butts against its neighbour" % i)
+	for e in mains:
+		var col: Array = e.get("ballast", [])
+		check(col.size() == 3, "ballast colour is an RGB triple")
+		var ok := true
+		for c in col:
+			ok = ok and float(c) >= 0.0 and float(c) <= 1.0
+		check(ok, "ballast colour components are 0..1")
+		var pals: Array = e.get("patches", [])
+		check(not pals.is_empty(), "biome offers ground-patch tints")
+	var fc: Dictionary = b.get("farm_counts", {})
+	check(int(fc.get("fields", 0)) > 0, "farm counts ask for fields")
+	check((b.get("clouds", {}) as Dictionary).has("count"), "cloud count configured")
+
+
+func _test_scatter_farm() -> void:
+	var c := _curve()
+	var cfg := {
+		"seed": 5, "world_radius": 120.0, "tree_clearance": 7.0, "prop_clearance": 4.0,
+		"min_prop_spacing": 3.0, "trees": 0, "rocks": 0, "flowers": 0,
+		"patch_colors": [[0.4, 0.6, 0.3], [0.55, 0.6, 0.28]], "patches": 6,
+		"farm_counts": {"fields": 2, "cows": 3, "sheep": 2, "hay": 3, "windmills": 1},
+	}
+	var a: Array = WorldScatter.generate(c, cfg, [])
+	var again: Array = WorldScatter.generate(c, cfg, [])
+	check(a.size() == again.size(), "farm scatter is deterministic")
+	var kinds := {}
+	for p in a:
+		kinds[String(p.get("kind", ""))] = int(kinds.get(String(p.get("kind", "")), 0)) + 1
+	check(kinds.has("field"), "fields appear")
+	check(kinds.has("cow") or kinds.has("sheep"), "livestock appear")
+	check(kinds.has("hay"), "hay bales appear")
+	check(kinds.has("windmill"), "a windmill rises")
+	check(kinds.has("patch"), "ground patches tint the region")
+	for p in a:
+		var kindp := String(p.get("kind", ""))
+		if kindp in ["lamp", "trees", "rocks", "flowers"]:
+			continue  # nature & lamps hug the line by design
+		var pos: Vector3 = p.get("pos", Vector3.ZERO)
+		check(c.distance_to(pos) > 6.0, "farm prop keeps off the railway (%s)" % kindp)
+
+
+# ------------------------------------------------------------- bed regions
+
+func _test_bed_regions() -> void:
+	var tb := TrackBuilder.new()
+	tb.build(_curve(), false)
+	check(tb.get_node_or_null("RailLeft") != null, "rails build without a base bed")
+	check(tb.get_node_or_null("Ballast") == null, "base bed skipped on request")
+	var ln := _curve().length
+	tb.add_ballast_regions([
+		{"s0": 0.0, "s1": ln * 0.5, "color": [0.5, 0.44, 0.34], "name": "south"},
+		{"s0": ln * 0.5, "s1": ln, "color": [0.38, 0.38, 0.4], "name": "north"},
+	])
+	var bed_a := tb.get_node_or_null("Bed_south") as MeshInstance3D
+	var bed_b := tb.get_node_or_null("Bed_north") as MeshInstance3D
+	check(bed_a != null and bed_b != null, "regional ballast slabs exist")
+	if bed_a != null:
+		var arrays := bed_a.mesh.surface_get_arrays(0)
+		check((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 6,
+			"south bed has geometry")
+		# Every triangle wound the same way: all indices reference valid verts.
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var vmax := (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		var sane := true
+		for ix in idx:
+			if ix < 0 or ix >= vmax:
+				sane = false
+		check(sane, "bed winding references real vertices (no culling holes)")
+		# No bowtie quads: every face must point skyward or the renderer
+		# culls half the strip into grass-shaped sawtooth.
+		var verts_a: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var down := 0
+		for t in range(0, idx.size(), 3):
+			var va: Vector3 = verts_a[idx[t]]
+			var vb: Vector3 = verts_a[idx[t + 1]]
+			var vc: Vector3 = verts_a[idx[t + 2]]
+			if (vb - va).cross(vc - va).y < 0.0:
+				down += 1
+		check(down == 0, "south bed has no face-down triangles (%d found)" % down)
+	# Base bed (the legacy single-ribbon path) gets the same guarantee.
+	var tb2 := TrackBuilder.new()
+	tb2.build(_curve(), true)
+	var base := tb2.get_node_or_null("Ballast") as MeshInstance3D
+	check(base != null, "base ballast builds")
+	if base != null:
+		var b_arrays := base.mesh.surface_get_arrays(0)
+		var b_verts: PackedVector3Array = b_arrays[Mesh.ARRAY_VERTEX]
+		var b_idx: PackedInt32Array = b_arrays[Mesh.ARRAY_INDEX]
+		var b_down := 0
+		for t in range(0, b_idx.size(), 3):
+			if (b_verts[b_idx[t + 1]] - b_verts[b_idx[t]]).cross(b_verts[b_idx[t + 2]] - b_verts[b_idx[t]]).y < 0.0:
+				b_down += 1
+		check(b_down == 0, "base bed has no face-down triangles (%d found)" % b_down)
+	tb2.free()
+	tb.free()
+
+
+# ------------------------------------------------------- farm props & hats
+
+func _count_meshes(n: Node) -> int:
+	var total := 0
+	if n is MeshInstance3D:
+		total += 1
+	for ch in n.get_children():
+		total += _count_meshes(ch)
+	return total
+
+
+func _test_farm_props() -> void:
+	var cow := FarmProps.cow(false)
+	check(_count_meshes(cow) >= 8, "cow is assembled from parts")
+	check(cow.get_node_or_null("Body") != null, "cow has a body")
+	cow.free()
+	var sheep := FarmProps.sheep()
+	check(_count_meshes(sheep) >= 4, "sheep is assembled from parts")
+	sheep.free()
+	var hay := FarmProps.hay_bale()
+	check(_count_meshes(hay) == 1, "hay bale is one cylinder")
+	hay.free()
+	var mill := FarmProps.windmill()
+	check(_count_meshes(mill) >= 7, "windmill has tower, cap and four sails")
+	check(mill.get_node_or_null("Sails") != null, "windmill exposes a Sails pivot for Main to turn")
+	mill.free()
+	var fld := FarmProps.field(20.0, 14.0, Color(0.5, 0.6, 0.3), true)
+	check(_count_meshes(fld) > 10, "fenced field brings posts and rails")
+	check(fld.get_node_or_null("Fence") != null, "field fence exists")
+	fld.free()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var cl := FarmProps.cloud(rng)
+	check(_count_meshes(cl) >= 3, "cloud clusters gather into puffs")
+	cl.free()
+
+
+func _test_hats() -> void:
+	for kind in ["beanie", "straw", "cap"]:
+		var host := Node3D.new()
+		Character.add_hat(host, kind, 1.6, 11)
+		check(host.get_child_count() == 1, "%s hat attaches one pivot" % kind)
+		var pivot := host.get_child(0)
+		check(pivot.name == "Hat", "%s hat is named" % kind)
+		check(_count_meshes(pivot) >= 1, "%s hat has geometry" % kind)
+		check_near(pivot.position.y, 1.6, 1e-4, "%s hat perches on the head-top" % kind)
+		host.free()
+
+
+# ---------------------------------------------------------- playtest bench
+
+func _test_playtest_menu() -> void:
+	var seen := {}
+	for f in PlaytestMenu.FEATURES:
+		var fid := String(f.get("id", ""))
+		check(fid != "", "bench item has an id")
+		check(not seen.has(fid), "bench ids unique (%s)" % fid)
+		seen[fid] = true
+		check(String(f.get("title", "")) != "", "bench item titled (%s)" % fid)
+		check(String(f.get("sub", "")) != "", "bench item explained (%s)" % fid)
+		check(String(f.get("group", "")) != "", "bench item grouped (%s)" % fid)
+	check(seen.size() >= 15, "bench covers the game (>=15 features)")
+	for want in ["task_passenger", "stop_off", "pip_ride", "turntable", "contract", "record"]:
+		check(seen.has(want), "bench covers %s" % want)

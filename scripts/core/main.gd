@@ -15,6 +15,7 @@ const RAIL_PATH := "res://data/railway.json"
 const CAMPAIGN_PATH := "res://data/campaign.json"
 const NETWORK_PATH := "res://data/network.json"
 const CHARACTERS_PATH := "res://data/characters.json"
+const BIOME_PATH := "res://data/biomes.json"
 
 ## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
 ## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
@@ -46,6 +47,7 @@ var rail_json: Dictionary = {}
 var campaign_json: Dictionary = {}
 var network_json: Dictionary = {}
 var characters_json: Dictionary = {}
+var biomes_json: Dictionary = {}
 var net: RailNetwork
 var campaign: Campaign
 var _map_overlay: MapOverlay
@@ -67,6 +69,10 @@ var _station_by_id := {}
 var _station_side := {}
 var _crew: Array = []          # Character nodes running declarative machines
 var _travellers: Array = []    # Named riders: Pip the parrot, the puppy...
+var _spinners: Array = []      # Windmills whose sails Main turns each frame
+var _clouds: Clouds = null     # Lazy sky traffic overhead
+var _playtest: PlaytestMenu = null
+var _cele_idx := 0
 var _rng := RandomNumberGenerator.new()
 var _btn_gas := false
 var _btn_brake := false
@@ -134,6 +140,27 @@ func _ready() -> void:
 	intro.refresh()
 	if OS.has_environment("MINITRAINS_DUMP_FOLK"):
 		_dump_folk.call_deferred()
+	if OS.has_environment("MINITRAINS_DUMP_TRACK"):
+		_dump_track.call_deferred()
+
+
+## One-shot report on every rendered track part: where it is, what it wears.
+func _dump_track() -> void:
+	await get_tree().create_timer(2.0).timeout
+	for t in get_children():
+		if not t.name.begins_with("Track_"):
+			continue
+		print("[track] ", t.name, " pos=", t.global_position, " visible=", t.visible)
+		for part in t.get_children():
+			var mi := part as MeshInstance3D
+			if mi == null:
+				continue
+			var surfaces := mi.mesh.get_surface_count() if mi.mesh != null else -1
+			var tris := 0
+			if surfaces > 0 and mi.mesh is ArrayMesh:
+				tris = (mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+			print("   ", part.name, " vis=", part.visible, " y=", part.global_position.y,
+				" surfaces=", surfaces, " tris=", tris, " mat=", part.material_override)
 
 
 ## One-shot grounding report for tuning NPC placement: who stands where and
@@ -158,6 +185,7 @@ func _load_data() -> void:
 	campaign_json = _load_json(CAMPAIGN_PATH, {"missions": []})
 	network_json = _load_json(NETWORK_PATH, {})
 	characters_json = _load_json(CHARACTERS_PATH, {})
+	biomes_json = _load_json(BIOME_PATH, {"biomes": []})
 	net = RailNetwork.build(network_json)
 	var pts: Array = line_json.get("curve", {}).get("points", [])
 	curve = LineCurve.build(pts, bool(line_json.get("curve", {}).get("closed", true)), 0.5)
@@ -228,8 +256,14 @@ func _build_track_and_stations() -> void:
 		track.name = "Track_%s" % rid
 		add_child(track)
 		track.build(r.curve)
+		if not OS.has_environment("MINITRAINS_NOBED"):
+			_add_bed_regions(track, String(rid), r)
 		ri += 1
 	director.loop_length = curve.length
+
+	# Windmill sails and clouds get driven from Main's frame (see
+	# _tick_world_fx) so prop nodes stay _process-free.
+	_spinners.clear()
 
 	var seed_base := int(line_json.get("scatter", {}).get("seed", 7))
 	var idx := 0
@@ -303,37 +337,6 @@ func _build_scenery() -> void:
 		add_child(inst)
 		keep_out.append({"pos": pos, "radius": 9.0})
 
-	# Villagers waiting on platforms (two meshes, alternating for crowd variety).
-	var villager_pool := ["npc_villager", "npc_villager2"]
-	for ni in range(line_json.get("npcs", []).size()):
-		var n: Dictionary = line_json.get("npcs", [])[ni]
-		var st_meta2: Dictionary = _station_meta_by_id(String(n.get("station", "")))
-		if st_meta2.is_empty():
-			continue
-		var path2 := ModelUtil.resolve_model(villager_pool[ni % villager_pool.size()])
-		if not ResourceLoader.exists(path2):
-			continue
-		var packed2: PackedScene = load(path2)
-		if packed2 == null:
-			continue
-		var inst2 := packed2.instantiate() as Node3D
-		ModelUtil.fit_and_place(inst2, 1.7, 0.0, 1)
-		var n_curve: LineCurve = st_meta2.get("curve", curve)
-		var fr2 := n_curve.frame_at(float(st_meta2.s_stop) + float(n.get("along", 0.0)))
-		var side2 := float(_station_side.get(String(n.get("station", "")), 1))
-		var lat2 := float(n.get("lateral", 3.2))
-		var p2: Vector3 = (fr2["pos"] as Vector3) + (fr2["right"] as Vector3) * side2 * lat2
-		# Anyone whose lateral lands on the slab stands on top of it.
-		if lat2 >= Station.PLATFORM_GAP and lat2 <= Station.PLATFORM_GAP + Station.PLATFORM_WIDTH:
-			p2.y += Station.PLATFORM_HEIGHT
-		inst2.position += p2
-		var to_track2 := (fr2["pos"] as Vector3) - p2
-		to_track2.y = 0.0
-		if to_track2.length_squared() > 1e-6:
-			inst2.rotation.y = atan2(-to_track2.x, -to_track2.z)
-		add_child(inst2)
-		ModelUtil.play_idle(inst2)
-
 	# Landmark extras: parked exhibits and footbridge arches over the line.
 	for e in line_json.get("extras", []):
 		var ex_name := String(e.get("model", ""))
@@ -364,29 +367,143 @@ func _build_scenery() -> void:
 	for rid in net.routes:
 		var sc: Dictionary = scatter_cfg.duplicate()
 		sc["seed"] = int(scatter_cfg.get("seed", 7)) + si * 1000
+		_variety_for_route(sc, String(rid))
 		placements.append_array(WorldScatter.generate(net.route(String(rid)).curve, sc, keep_out))
 		si += 1
 	for p in placements:
 		var kind := String(p.get("kind", ""))
-		if not PROP_KINDS.has(kind):
-			continue
-		var info: Dictionary = PROP_KINDS[kind]
-		var ppath := String(info.model)
-		if not ResourceLoader.exists(ppath):
-			continue
-		var pp: PackedScene = load(ppath)
-		if pp == null:
-			continue
-		var pinv := pp.instantiate() as Node3D
-		ModelUtil.fit_and_place(pinv, float(info.fit), float(p.get("rot_y", 0.0)), int(info.axis))
-		var tint_arr: Array = info.get("tint", [])
-		if tint_arr.size() >= 3:
-			ModelUtil.tint(pinv, Color(float(tint_arr[0]), float(tint_arr[1]), float(tint_arr[2])))
-		pinv.position += p.get("pos", Vector3.ZERO)
-		var ps := float(p.get("scale", 1.0))
-		if ps != 1.0:
-			pinv.scale *= ps
-		add_child(pinv)
+		var ppos: Vector3 = p.get("pos", Vector3.ZERO)
+		var prot := float(p.get("rot_y", 0.0))
+		var pscale := float(p.get("scale", 1.0))
+		match kind:
+			"patch":
+				if OS.has_environment("MINITRAINS_NOPATCH"):
+					continue
+				var quad := MeshInstance3D.new()
+				var pm := PlaneMesh.new()
+				pm.size = Vector2(34.0 * pscale, 26.0 * pscale)
+				quad.mesh = pm
+				quad.position = ppos + Vector3(0, 0.02, 0)
+				quad.rotation.y = prot
+				var qcol: Array = p.get("color", [0.4, 0.6, 0.32])
+				var qm := StandardMaterial3D.new()
+				qm.albedo_color = Color(float(qcol[0]), float(qcol[1]), float(qcol[2]))
+				qm.roughness = 1.0
+				quad.material_override = qm
+				add_child(quad)
+			"field":
+				var sz: Array = p.get("size", [18.0, 14.0])
+				var fnode := FarmProps.field(float(sz[0]), float(sz[1]),
+					Color(0.78, 0.66, 0.32) if bool(p.get("wheat", false)) else Color(0.44, 0.6, 0.3), true)
+				fnode.position = ppos
+				fnode.rotation.y = prot
+				add_child(fnode)
+			"hay":
+				var hb := FarmProps.hay_bale()
+				hb.position = ppos
+				hb.rotation.y = prot
+				hb.scale = Vector3.ONE * pscale
+				add_child(hb)
+			"cow":
+				var crng := RandomNumberGenerator.new()
+				crng.seed = hash(ppos) + 17
+				var cw := FarmProps.cow(crng.randf() < 0.25)
+				cw.position = ppos
+				cw.rotation.y = prot
+				cw.scale = Vector3.ONE * pscale
+				add_child(cw)
+			"sheep":
+				var sh := FarmProps.sheep()
+				sh.position = ppos
+				sh.rotation.y = prot
+				sh.scale = Vector3.ONE * pscale
+				add_child(sh)
+			"windmill":
+				var wm := FarmProps.windmill()
+				wm.position = ppos
+				wm.rotation.y = prot
+				add_child(wm)
+				_spinners.append(wm)
+			_:
+				if not PROP_KINDS.has(kind):
+					continue
+				var info: Dictionary = PROP_KINDS[kind]
+				var ppath := String(info.model)
+				if not ResourceLoader.exists(ppath):
+					continue
+				var pp: PackedScene = load(ppath)
+				if pp == null:
+					continue
+				var pinv := pp.instantiate() as Node3D
+				ModelUtil.fit_and_place(pinv, float(info.fit), prot, int(info.axis))
+				var tint_arr: Array = info.get("tint", [])
+				if tint_arr.size() >= 3:
+					ModelUtil.tint(pinv, Color(float(tint_arr[0]), float(tint_arr[1]), float(tint_arr[2])))
+				pinv.position += ppos
+				if pscale != 1.0:
+					pinv.scale *= pscale
+				add_child(pinv)
+
+	# Clouds: a soft ceiling of drifting clusters above the whole island.
+	var cloud_cfg: Dictionary = biomes_json.get("clouds", {})
+	if int(cloud_cfg.get("count", 0)) > 0 and _clouds == null:
+		_clouds = Clouds.new()
+		_clouds.name = "Clouds"
+		add_child(_clouds)
+		var crng2 := RandomNumberGenerator.new()
+		crng2.seed = int(scatter_cfg.get("seed", 7)) + 4242
+		_clouds.populate(int(cloud_cfg.get("count", 0)), crng2)
+
+
+## Region palettes handed to the scatter generator for one route: ground
+## patch tints come from the biome table, farm counts are shared.
+func _variety_for_route(sc: Dictionary, rid: String) -> void:
+	var pals: Array = []
+	if String(rid) == "north":
+		pals = (biomes_json.get("north", {}) as Dictionary).get("patches", [])
+	else:
+		for b in biomes_json.get("biomes", []):
+			if String(b.get("route", "main")) != rid:
+				continue
+			pals.append_array(b.get("patches", []))
+	if pals.is_empty():
+		pals = [[0.38, 0.58, 0.32], [0.44, 0.62, 0.3]]
+	sc["patch_colors"] = pals
+	sc["patches"] = 16
+	sc["farm_counts"] = biomes_json.get("farm_counts", {})
+
+
+## Coloured ballast slabs per biome region so the trackbed changes character
+## across the island — warm gravel through the fields, stone grey up north.
+func _add_bed_regions(track: TrackBuilder, rid: String, r: RailNetwork.Route) -> void:
+	var regions: Array = []
+	if String(rid) == "north":
+		var nb: Dictionary = biomes_json.get("north", {})
+		if not nb.is_empty():
+			regions.append({"s0": 0.0, "s1": r.curve.length,
+				"color": nb.get("ballast", [0.42, 0.4, 0.36]), "name": "north"})
+	else:
+		for b in biomes_json.get("biomes", []):
+			if String(b.get("route", "main")) != rid:
+				continue
+			regions.append({
+				"s0": float(b.get("t0", 0.0)) * r.curve.length,
+				"s1": float(b.get("t1", 1.0)) * r.curve.length,
+				"color": b.get("ballast", [0.42, 0.39, 0.35]),
+				"name": "%s%d" % [rid, regions.size()],
+			})
+	if not regions.is_empty():
+		track.add_ballast_regions(regions)
+
+
+## Ambient world motion each frame: sails spin, clouds ride the breeze.
+func _tick_world_fx(dt: float) -> void:
+	for s in _spinners:
+		var sails := (s as Node3D).get_node_or_null("Sails")
+		if sails != null:
+			sails.rotation.z += dt * 0.8
+	if _clouds != null:
+		_clouds.drift(dt)
 
 
 func _station_meta_by_id(id: String) -> Dictionary:
@@ -817,7 +934,48 @@ func _build_crew() -> void:
 		var yaw := atan2(-to_track.x, -to_track.z) if to_track.length_squared() > 1e-6 else 0.0
 		var saved: Dictionary = economy.npc_memory.get(String(cd.get("id", "")), {})
 		ch.setup(cd, mdef, saved, pos, yaw)
+		if String(cd.get("machine", "")) == "townsfolk":
+			ch.walk_axis = fr["tangent"]
+			ch.walk_range = 2.4
 		_crew.append(ch)
+
+	# Villagers waiting on platforms: full Characters with their own little
+	# machines — they stroll the platform, turn to watch trains go by, trade
+	# greetings with neighbours and never stand statue-still. Scale/hat keys
+	# in the data give the crowd its variety (kids, straw hats, beanies).
+	var villager_pool := ["npc_villager", "npc_villager2"]
+	var crowd_machine: Dictionary = characters_json.get("machines", {}).get("townsfolk", {})
+	for ni in range(line_json.get("npcs", []).size()):
+		var n: Dictionary = line_json.get("npcs", [])[ni]
+		var st_meta2: Dictionary = _station_meta_by_id(String(n.get("station", "")))
+		if st_meta2.is_empty() or crowd_machine.is_empty():
+			continue
+		var cid2 := "crowd_%d" % ni
+		var cdef2 := {
+			"id": cid2,
+			"machine": "townsfolk",
+			"model": villager_pool[ni % villager_pool.size()],
+			"scale": float(n.get("scale", 1.0)),
+			"hat": String(n.get("hat", "")),
+		}
+		var n_curve: LineCurve = st_meta2.get("curve", curve)
+		var fr2 := n_curve.frame_at(float(st_meta2.s_stop) + float(n.get("along", 0.0)))
+		var side2 := float(_station_side.get(String(n.get("station", "")), 1))
+		var lat2 := float(n.get("lateral", 3.2))
+		var p2: Vector3 = (fr2["pos"] as Vector3) + (fr2["right"] as Vector3) * side2 * lat2
+		# Anyone whose lateral lands on the slab stands on top of it.
+		if lat2 >= Station.PLATFORM_GAP and lat2 <= Station.PLATFORM_GAP + Station.PLATFORM_WIDTH:
+			p2.y += Station.PLATFORM_HEIGHT
+		var to_track2 := (fr2["pos"] as Vector3) - p2
+		to_track2.y = 0.0
+		var yaw2 := atan2(-to_track2.x, -to_track2.z) if to_track2.length_squared() > 1e-6 else 0.0
+		var ch2 := Character.new()
+		ch2.name = "Crowd_%d" % ni
+		add_child(ch2)
+		ch2.setup(cdef2, crowd_machine, economy.npc_memory.get(cid2, {}), p2, yaw2)
+		ch2.walk_axis = fr2["tangent"]
+		ch2.walk_range = 2.4
+		_crew.append(ch2)
 
 
 ## Frame for a crew placement: junction / crossing / terminus / station.
@@ -1037,6 +1195,13 @@ func _build_ui() -> void:
 	add_child(_map_overlay)
 	_map_overlay.begin_pressed.connect(_on_begin_run)
 
+	# Temporary QA bench: home-page door in, one tap per discrete feature.
+	_playtest = PlaytestMenu.new()
+	_playtest.name = "Playtest"
+	add_child(_playtest)
+	_playtest.feature_requested.connect(_on_playtest_feature)
+	intro.playtest_requested.connect(func() -> void: _playtest.show_menu())
+
 	# Product-shot framing for the intro: fixed three-quarter angle centred
 	# between the info panel (top) and the arrows (bottom).
 	camera.mode = ChaseCamera.Mode.PRODUCT
@@ -1059,6 +1224,7 @@ func _process(delta: float) -> void:
 	train.step(d)
 	_tick_rail(d)
 	_tick_crew(d)
+	_tick_world_fx(d)
 
 	if not _moved_flag and train.sim.v > 0.5:
 		_moved_flag = true
@@ -1517,29 +1683,55 @@ func _show_briefing() -> void:
 			"kind": "station",
 			"color": _kind_color(String(st.meta.kind)),
 			"label": String(st.meta.name),
+			"detail": _station_detail(String(st.meta.kind), String(st.meta.name)),
 			"goal": String(st.meta.id) == goal,
 		})
 	for sg in _signals:
 		var src: RailNetwork.Route = net.route(String(sg.route))
 		if src != null:
-			markers.append({"pos": src.curve.point_at(float(sg.s)), "kind": "signal"})
-	markers.append({"pos": curve.point_at(_crossing_s), "kind": "crossing", "label": "crossing"})
-	markers.append({"pos": _junction_pos, "kind": "points", "label": "interchange"})
+			markers.append({"pos": src.curve.point_at(float(sg.s)), "kind": "signal",
+				"detail": "Signal — a whistle clears reds within earshot."})
+	markers.append({"pos": curve.point_at(_crossing_s), "kind": "crossing", "label": "crossing",
+		"detail": "Level crossing — the keeper watches the road for traffic."})
+	markers.append({"pos": _junction_pos, "kind": "points", "label": "interchange",
+		"detail": "Interchange points — choose MAIN or MINEHEAD before arriving."})
 	var north: RailNetwork.Route = net.route("north")
 	if north != null:
 		markers.append({
 			"pos": north.curve.point_at(north.turntable_s),
 			"kind": "turntable",
 			"label": "turntable",
+			"detail": "Turntable pit — the boy swings engines round at THE YARD.",
 		})
 		markers.append({
 			"pos": north.curve.point_at(maxf(north.curve.length - 1.0, 0.0)),
 			"kind": "yard",
 			"label": "THE YARD",
+			"detail": "THE YARD — paint, extra coaches and new engines live here.",
 			"goal": goal == Campaign.YARD_GOAL,
 		})
 	_map_overlay.build(polylines, markers)
 	_map_overlay.show_briefing(campaign.mission_number(), campaign.total(), campaign.current_brief())
+
+
+## One-line "what happens here" for a station kind, straight from the task
+## table so the map never lies about the jobs waiting.
+func _station_detail(kind: String, name: String) -> String:
+	match kind:
+		"passenger":
+			return "%s — passengers board here. Punch tickets when you stop." % name
+		"quarry":
+			return "%s — stone loads onto your wagons. Three taps earns the coins." % name
+		"market":
+			return "%s — market stalls to set up; traders pay for a swift team." % name
+		"depot":
+			return "%s — depot visit: coal, polish and a shine for the boots." % name
+		"vista":
+			return "%s — a lookout stop. No work, just the view (and a coin)." % name
+		"freight":
+			return "%s — freight loading. Crates stack as many as you carry." % name
+		_:
+			return "%s — a stop on the line." % name
 
 
 func _on_begin_run() -> void:
@@ -1564,6 +1756,176 @@ static func _kind_color(kind: String) -> Color:
 		"depot":
 			return Color(0.6, 0.4, 0.25)
 	return Color.WHITE
+
+
+## ---- play test bench ------------------------------------------------------
+## One tap per discrete feature: the bench either teleports the train into
+## the exact situation or fires the subsystem directly. Temporary by design.
+
+func _on_playtest_feature(id: String) -> void:
+	_playtest.hide_menu()
+	match id:
+		"task_passenger":
+			_pt_visit_kind("passenger")
+		"task_quarry":
+			_pt_visit_kind("quarry")
+		"task_market":
+			_pt_visit_kind("market")
+		"task_depot":
+			_pt_visit_kind("depot")
+		"task_vista":
+			_pt_visit_kind("vista")
+		"task_freight":
+			_pt_visit_kind("freight")
+		"stop_clean":
+			_pt_stop_at("central", 0.0)
+		"stop_off":
+			_pt_stop_wide()
+		"whistle":
+			_pt_enter_run()
+			_pt_stop_at("central", -2.0)
+			_on_whistle()
+		"cameras":
+			_on_camera()
+		"pip_ride":
+			_pt_pip_ride()
+		"pip_deliver":
+			_pt_visit_station("central")
+		"puppy_deliver":
+			_pt_visit_station("market")
+		"crew_cheer":
+			_pt_crew_cheer()
+		"turntable":
+			_pt_turntable()
+		"contract":
+			_pt_contract()
+		"record":
+			economy.add_record(maxi(scoring.score, 90), economy.coins, scoring.rank_name())
+			economy.save_game()
+			_refresh_yard_board()
+			hud.toast("Record chalked up on the yard board!", Color(0.8, 0.9, 1.0))
+		"celebrate":
+			var samples := [
+				["PERFECT STOP!", Color(0.6, 1.0, 0.7)],
+				["BULLSEYE! +15", Color(1.0, 0.85, 0.3)],
+				["CONTRACT COMPLETE!", Color(0.7, 0.95, 1.0)],
+				["MISSION COMPLETE!", Color(0.95, 0.7, 1.0)],
+			]
+			var pick: Array = samples[_cele_idx % samples.size()]
+			_cele_idx += 1
+			hud.celebrate(String(pick[0]), pick[1])
+			audio.play("victory")
+		"coins":
+			economy.add_coins(25)
+			audio.play("chime")
+			hud.toast("Play test: +25 coins.", Color(1.0, 0.95, 0.6))
+		"shop":
+			hud.toggle_shop()
+		"map":
+			if _intro_active:
+				_pt_enter_run()  # starts the game; its briefing is the map
+			elif not _map_open:
+				_show_briefing()
+		_:
+			hud.toast("Unknown bench item: %s" % id, Color(0.9, 0.6, 0.6))
+
+
+## The bench only makes sense inside a live run; bridge the doors for it.
+func _pt_enter_run() -> void:
+	if _intro_active:
+		_start_game()
+	elif _map_open:
+		_on_begin_run()
+
+
+func _pt_visit_station(sid: String) -> void:
+	_pt_enter_run()
+	var meta := _station_meta_by_id(sid)
+	if meta.is_empty():
+		return
+	_enter_route(String(meta.route), float(meta.s_stop) - 1.5, 1)
+	train.sim.v = 0.0
+	hud.toast("Play test — %s" % String(meta.name), Color(0.8, 0.9, 1.0))
+
+
+func _pt_visit_kind(kind: String) -> void:
+	for st in _stations:
+		if String(st.meta.kind) == kind:
+			_pt_visit_station(String(st.meta.id))
+			return
+	hud.toast("No %s stop on the line yet." % kind, Color(0.9, 0.75, 0.6))
+
+
+## Drop the train at a stop, `offset` metres from the mark, dead still.
+func _pt_stop_at(sid: String, offset: float) -> void:
+	_pt_enter_run()
+	var meta := _station_meta_by_id(sid)
+	if meta.is_empty():
+		return
+	_enter_route(String(meta.route), float(meta.s_stop) + offset, 1)
+	train.sim.v = 0.0
+
+
+## Park somewhere genuinely mid-line: the discipline demo needs empty air.
+func _pt_stop_wide() -> void:
+	_pt_enter_run()
+	var best_s := curve.length * 0.25
+	var best_gap := -1e9
+	var s := 0.0
+	while s < curve.length:
+		var gap := 1e9
+		for st in _stations:
+			var d := absf(LineCurve.wrapped_delta(s, float(st.meta.s_stop), curve.length)) \
+				- float(st.logic.zone_half)
+			gap = minf(gap, d)
+		if gap > best_gap:
+			best_gap = gap
+			best_s = s
+		s += 4.0
+	_enter_route("main", best_s, 1)
+	train.sim.v = 0.0
+	hud.toast("Play test — stranded mid-line; watch the manners meter.", Color(0.85, 0.9, 1.0))
+
+
+func _pt_pip_ride() -> void:
+	_pt_enter_run()
+	var ry: RailNetwork.Route = net.route("north")
+	if ry == null:
+		return
+	_enter_route("north", ry.turntable_s, 1)
+	train.sim.v = 0.0
+	_park_at_terminus()
+	hud.toast("Play test — Pip should hop aboard at Minehead.", Color(0.8, 0.9, 1.0))
+
+
+func _pt_crew_cheer() -> void:
+	for c in _all_folk():
+		var ch := c as Character
+		ch.machine.send("whistle")
+		if ch.machine.machine_id == "townsfolk":
+			ch._face_train({"pos": train.head().global_position})
+	hud.toast("Everyone says hello back!", Color(0.7, 1.0, 0.7))
+
+
+func _pt_turntable() -> void:
+	if _mode != "parked":
+		_pt_pip_ride()
+	_turntable_depart()
+
+
+func _pt_contract() -> void:
+	_pt_enter_run()
+	var comp: Variant = missions.on_delivery("market", 0, 3)
+	if comp != null:
+		economy.add_coins(int(comp.coins))
+		scoring.add_contract_points(int(comp.points))
+		hud.toast("%s +%d coins" % [String(comp.text), int(comp.coins)], Color(1.0, 0.95, 0.6))
+	else:
+		economy.add_coins(15)
+		scoring.adjust(10)
+		hud.toast("No live contract — payout simulated: +15c, +10 pts.", Color(1.0, 0.95, 0.6))
+	hud.celebrate("CONTRACT COMPLETE!", Color(0.7, 0.95, 1.0))
+	audio.play("victory")
 
 
 ## Debug helper: MINITRAINS_DEV=junction|north|yard pre-places the train so

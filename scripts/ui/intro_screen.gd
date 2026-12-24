@@ -13,6 +13,7 @@ signal select_pressed(loco_id: String)
 signal start_pressed()
 signal preview_changed(loco_id: String)
 signal close_requested()
+signal playtest_requested()
 
 
 const PREVIEW_SIZE := Vector2i(520, 250)
@@ -108,6 +109,20 @@ func _ready() -> void:
 		_start_btn = _button(_root, "ALL ABOARD!", Vector2(430, 96), 38)
 		_start_btn.pressed.connect(func() -> void: start_pressed.emit())
 		_place_bottom_centre(_start_btn)
+		# Temporary QA door (removed before ship): jumps straight to the
+		# feature bench from the home page.
+		var test_btn := _button(_root, "PLAY TEST", Vector2(190, 64), 22)
+		var tsbb := test_btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if tsbb != null:
+			tsbb.bg_color = Color(0.35, 0.3, 0.45)
+		test_btn.pressed.connect(func() -> void: playtest_requested.emit())
+		test_btn.anchor_left = 0.0
+		test_btn.anchor_top = 1.0
+		test_btn.anchor_bottom = 1.0
+		test_btn.offset_left = 18.0
+		test_btn.offset_right = 208.0
+		test_btn.offset_top = -84.0
+		test_btn.offset_bottom = -20.0
 
 	_refresh()
 
