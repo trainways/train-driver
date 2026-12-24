@@ -1,0 +1,8 @@
+{
+  "passenger": { "label": "PUNCH TICKETS", "taps": 1, "coins": 4 },
+  "quarry":    { "label": "LOAD STONE",   "taps": 3, "coins": 3 },
+  "market":    { "label": "SET UP STALLS", "taps": 2, "coins": 3 },
+  "depot":     { "label": "COAL & POLISH", "taps": 2, "coins": 5 },
+  "vista":     { "label": "ENJOY THE VIEW", "taps": 1, "coins": 2 },
+  "freight":   { "label": "SECURE CRATES", "taps": 1, "coins": 2, "load_based": true }
+}

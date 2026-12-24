@@ -126,9 +126,7 @@ func _make_unit(node_name: String, def: Dictionary, is_loco := false) -> Node3D:
 			unit.add_child(inst)
 	elif is_loco:
 		# No scanned model: build a chunky procedural body instead.
-		var proc := LocoVisuals.build_electric(Color.WHITE)
-		ModelUtil.fit_and_place(proc, float(def.get("fit_length", 5.0)), 0.0)
-		unit.add_child(proc)
+		unit.add_child(LocoVisuals.build_body(def))
 	return unit
 
 
@@ -184,7 +182,7 @@ func _update_crates() -> void:
 
 
 func _measure(unit: Node3D) -> float:
-	var aabb := ModelUtil.local_aabb(unit)
+	var aabb := ModelUtil.local_aabb(unit, "Face")
 	if aabb.size == Vector3.ZERO:
 		return 4.0
 	return maxf(aabb.size.x, aabb.size.z)
@@ -308,17 +306,22 @@ func _update_smoke(delta: float) -> void:
 
 
 func play_whistle() -> void:
+	pop("TOOT! TOOT!", Color(1.0, 0.95, 0.7))
+
+
+## World-space celebration pop above the locomotive (results, whistle...).
+func pop(text: String, color: Color) -> void:
 	if _pop_label == null:
 		_pop_label = Label3D.new()
-		_pop_label.text = "TOOT! TOOT!"
 		_pop_label.font_size = 80
 		_pop_label.pixel_size = 0.03
 		_pop_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		_pop_label.outline_size = 16
-		_pop_label.modulate = Color(1.0, 0.95, 0.7)
 		add_child(_pop_label)
 	if _units.is_empty():
 		return
+	_pop_label.text = text
+	_pop_label.modulate = color
 	var loco := _units[0].node as Node3D
 	_pop_origin = loco.global_position + Vector3.UP * 3.6
 	_pop_t = 0.0

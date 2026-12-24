@@ -23,7 +23,7 @@
       "id": "rosie",
       "name": "Rosie",
       "description": "Rosie the pink diesel \u2014 quick, clever and proud of it.",
-      "model": "res://assets/models/pink_diesel/pink_diesel.fbx",
+      "model": "",
       "model_rot_y": 1.5707963,
       "fit_length": 5.0,
       "steam": false,
@@ -31,7 +31,12 @@
       "acceleration": 3.4,
       "brake_force": 7.5,
       "cost": 300,
-      "power": "diesel"
+      "power": "diesel",
+      "base_color": [
+        0.93,
+        0.55,
+        0.68
+      ]
     },
     {
       "id": "volta",
@@ -43,7 +48,12 @@
       "max_speed": 11.0,
       "acceleration": 3.8,
       "brake_force": 7.0,
-      "cost": 500
+      "cost": 500,
+      "base_color": [
+        0.9,
+        0.9,
+        0.92
+      ]
     }
   ],
   "cars": [

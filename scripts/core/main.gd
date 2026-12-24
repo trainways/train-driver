@@ -10,6 +10,7 @@ const LINE_PATH := "res://data/line.json"
 const LOCO_PATH := "res://data/locomotives.json"
 const ECON_PATH := "res://data/economy.json"
 const MISSIONS_PATH := "res://data/missions.json"
+const TASKS_PATH := "res://data/tasks.json"
 
 ## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
 ## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
@@ -26,8 +27,8 @@ const HINTS := [
 	"Hold the GREEN %s pedal (or W) to roll out of the station!",
 	"Ease off early — BRAKE (or S) slows you down. Stop inside the WHITE BAND beside the platform!",
 	"Nicely done! People and crates pay coins — and contracts pay bonus coins.",
-	"New contracts appear top-right — pick the run that suits your train.",
-	"Spend your coins in the SHOP: new paints, extra coaches and new engines!",
+	"New jobs appear top-right — pick the run that suits your train.",
+	"Visit THE YARD for fresh paint, extra coaches and new engines!",
 ]
 
 const FLYOVER_TIME := 3.5
@@ -36,6 +37,7 @@ var line_json: Dictionary = {}
 var loco_json: Dictionary = {}
 var econ_json: Dictionary = {}
 var missions_json: Dictionary = {}
+var tasks_json: Dictionary = {}
 
 var curve: LineCurve
 var economy: Economy
@@ -64,10 +66,18 @@ var _rank_idx := 0
 var _task_taps := 0
 var _task_needed := 1
 var _task_station: StationLogic = null
+var _task_cfg: Dictionary = {}
+
+# Showroom plinth for the intro carousel.
+var _showroom := Node3D.new()
+var _show_pivot := Node3D.new()
+var _show_model: Node3D = null
 
 
 func _ready() -> void:
 	_rng.seed = 20261225
+	# Cap the frame rate: a stationary scene should not burn the battery/CPU.
+	Engine.max_fps = 60
 	_load_data()
 	_build_environment()
 	_build_track_and_stations()
@@ -76,7 +86,6 @@ func _ready() -> void:
 	_build_ui()
 	get_tree().set_auto_accept_quit(false)
 	train.step(0.0)
-	camera.mode = ChaseCamera.Mode.ORBIT
 	intro.setup(loco_json.get("locomotives", []), economy.unlocked_locos, economy.locomotive)
 	intro.set_accent(economy.livery_color(economy.livery))
 	intro.refresh()
@@ -87,6 +96,7 @@ func _load_data() -> void:
 	loco_json = _load_json(LOCO_PATH, {"locomotives": [], "cars": []})
 	econ_json = _load_json(ECON_PATH, {})
 	missions_json = _load_json(MISSIONS_PATH, {})
+	tasks_json = _load_json(TASKS_PATH, {})
 	var pts: Array = line_json.get("curve", {}).get("points", [])
 	curve = LineCurve.build(pts, bool(line_json.get("curve", {}).get("closed", true)), 0.5)
 
@@ -287,6 +297,52 @@ func _build_economy_and_train() -> void:
 		st_list.append({"id": st.meta.id, "name": st.meta.name, "kind": st.meta.kind})
 	missions.setup(st_list, missions_json, _rng)
 
+	_build_showroom()
+	_show_set(economy.locomotive)
+
+
+## A plinth beside the line where the intro carousel displays engines.
+func _build_showroom() -> void:
+	add_child(_showroom)
+	var fr := curve.frame_at(float(_stations[0].meta.s_stop) + 26.0)
+	var side := float(_stations[0].meta.side)
+	_showroom.position = (fr["pos"] as Vector3) - (fr["right"] as Vector3) * side * 26.0
+	var plinth := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 4.5
+	pm.bottom_radius = 4.8
+	pm.height = 0.4
+	plinth.mesh = pm
+	plinth.position = Vector3.UP * 0.2
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.24, 0.25, 0.28)
+	mat.roughness = 0.7
+	plinth.material_override = mat
+	_showroom.add_child(plinth)
+	_showroom.add_child(_show_pivot)
+
+
+func _show_set(id: String) -> void:
+	if _show_model != null:
+		_show_model.queue_free()
+		_show_model = null
+	var def := economy.loco_def(id)
+	if def.is_empty():
+		return
+	var owned := id in economy.unlocked_locos
+	var def_body := LocoVisuals.build_body(def)
+	def_body.position += Vector3.UP * 0.4
+	var tint := economy.livery_color(economy.livery) if owned else Color(0.42, 0.42, 0.45)
+	ModelUtil.tint(def_body, tint)
+	_show_pivot.add_child(def_body)
+	_show_model = def_body
+
+
+
+
+func _on_intro_preview(id: String) -> void:
+	_show_set(id)
+
 
 func _build_ui() -> void:
 	camera = ChaseCamera.new()
@@ -315,6 +371,13 @@ func _build_ui() -> void:
 	add_child(intro)
 	intro.select_pressed.connect(_on_intro_select)
 	intro.start_pressed.connect(_start_game)
+	intro.preview_changed.connect(_on_intro_preview)
+
+	# Product-shot framing for the intro: fixed three-quarter angle with the
+	# engine pushed left of the card column.
+	camera.mode = ChaseCamera.Mode.PRODUCT
+	camera.product_pos_off = Vector3(10.0, 4.6, 12.0)
+	camera.product_focus_off = (Vector3(10.0, 0.0, 12.0).cross(Vector3.UP)).normalized() * -8.0
 
 	audio = AudioSynth.new()
 	audio.name = "Audio"
@@ -341,8 +404,26 @@ func _process(delta: float) -> void:
 	if _fly_t >= 0.0:
 		override = _flyover_override(d)
 	elif not _intro_active:
-		override = director.update(train.sim.s, train.sim.v, d, _director_stations(), train.head().global_position)
-	camera.follow(train.head(), d, override)
+		var head := train.head()
+		var fwd := -head.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		override = director.update(
+			train.sim.s, train.sim.v, d, _director_stations(), head.global_position, fwd
+		)
+	else:
+		# Intro: the engine presents itself to the viewer — face the camera
+		# with a gentle welcome-wobble. The pivot carries the aim so each
+		# model keeps its own baked-in rotation offset.
+		if _show_pivot != null:
+			var to_cam := camera.global_position - _showroom.position
+			to_cam.y = 0.0
+			if to_cam.length_squared() > 1e-6:
+				to_cam = to_cam.normalized()
+				var face_yaw := atan2(-to_cam.x, -to_cam.z)
+				var wobble := sin(Time.get_ticks_msec() * 0.0012) * 0.12
+				_show_pivot.rotation.y = face_yaw + wobble
+	camera.follow(_showroom if _intro_active else train.head(), d, override)
 
 	economy.tick_save(d)
 
@@ -386,7 +467,7 @@ func _tick_stations(dt: float) -> void:
 	var stopped: StationLogic = null
 	for st in _stations:
 		var ev: Variant = st.logic.tick(train.sim.s, train.sim.v, dt, train.state, ctx)
-		var queue_count: int = int(st.logic.waiting_pax) if String(st.logic.kind) == "passenger" else int(st.logic.cargo_demand)
+		var queue_count: int = int(st.logic.waiting_pax) if Places.takes_passengers(String(st.logic.kind)) else 0
 		st.node.sync_queue(queue_count)
 		if ev != null:
 			_handle_station_event(ev)
@@ -406,26 +487,33 @@ func _apply_task(stopped: StationLogic) -> void:
 	if stopped != _task_station:
 		_task_station = stopped
 		_task_taps = 0
-		if stopped.kind == "passenger":
-			_task_needed = 1
-			hud.set_station_task("PUNCH TICKETS +4")
-		else:
+		var cfg: Dictionary = tasks_json.get(String(stopped.kind), {})
+		if cfg.is_empty():
+			_task_station = null
+			hud.set_station_task("")
+			return
+		_task_cfg = cfg
+		if bool(cfg.get("load_based", false)):
 			_task_needed = clampi(int(train.state.cargo), 1, 4)
-			hud.set_station_task("SECURE CRATES +2 x%d" % _task_needed)
+		else:
+			_task_needed = int(cfg.get("taps", 1))
+		var total := int(cfg.get("coins", 0)) * _task_needed
+		hud.set_station_task("%s +%dc" % [String(cfg.get("label", "TASK")), total])
 
 
 func _on_task_pressed() -> void:
-	if _task_station == null:
+	if _task_station == null or _task_cfg.is_empty():
 		return
 	_task_taps += 1
-	economy.add_coins(2)
+	economy.add_coins(int(_task_cfg.get("coins", 0)))
 	scoring.add_task_points()
 	audio.play("tap")
 	if _task_taps >= _task_needed:
 		_task_station.task_done = true
+		var total := int(_task_cfg.get("coins", 0)) * _task_needed
 		_task_taps = 0
 		hud.set_station_task("")
-		hud.toast("Task done at %s! +%d coins" % [_task_station.station_name, 2 * _task_needed], Color(0.7, 1.0, 0.7))
+		hud.toast("Task done at %s! +%d coins" % [_task_station.station_name, total], Color(0.7, 1.0, 0.7))
 		audio.play("chime")
 
 
@@ -443,15 +531,12 @@ func _handle_station_event(ev: Dictionary) -> void:
 				_advance_hint(3)
 				if grade != "ok":
 					audio.play("ding")
-			var msg := "%s stop! +%d pts" % [grade.capitalize(), pts]
+			# Results pop in the world above the train — the HUD stays calm.
+			var pop_color := Color(1.0, 0.9, 0.3) if grade == "perfect" else Color(0.6, 1.0, 0.6)
+			var pop_text := "%s stop! +%d" % [grade.capitalize(), pts]
 			if coins > 0:
-				msg += "  +%d coins" % coins
-			var delivered := int(ev.get("delivered_pax", 0)) + int(ev.get("delivered_cargo", 0))
-			if delivered > 0:
-				msg += "  (%d delivered)" % delivered
-			if int(ev.get("boarded", 0)) > 0:
-				msg += "  %d aboard" % int(ev.get("boarded", 0))
-			hud.toast(msg, Color(1.0, 0.9, 0.3) if grade == "perfect" else Color(0.6, 1.0, 0.6))
+				pop_text += "  +%dc" % coins
+			train.pop(pop_text, pop_color)
 			if scoring.streak >= 2:
 				hud.toast("Stop streak x%d!" % scoring.streak, Color(1.0, 0.75, 0.3))
 			var sid := String(ev.get("station", ""))
@@ -493,30 +578,18 @@ func _update_hud() -> void:
 			best = dl
 			next_name = String(st.meta.name)
 			next_dist = int(round(dl))
-	# Manifest: where the people on board want to go.
-	var manifest := ""
-	if not train.state.pax.is_empty():
-		var counts: Array = []
-		for k in train.state.pax:
-			counts.append([String(k), int(train.state.pax[k])])
-		counts.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
-		var parts: Array = []
-		for c in counts.slice(0, 3):
-			parts.append("%s %d" % [missions.station_name(String(c[0])), int(c[1])])
-		manifest = "On board for: " + " · ".join(parts)
 	hud.update({
 		"coins": economy.coins,
-		"score": scoring.score,
-		"rank": scoring.rank_name(),
-		"mission": missions.progress_text(),
-		"manifest": manifest,
-		"deliveries": economy.deliveries,
 		"pax": onboard,
 		"pax_cap": train.pax_cap,
+		"pax_ratio": float(onboard) / maxf(float(train.pax_cap), 1.0),
 		"cargo": int(train.state.cargo),
 		"cargo_cap": train.cargo_cap,
+		"cargo_ratio": float(int(train.state.cargo)) / maxf(float(train.cargo_cap), 1.0),
+		"approach_ratio": clampf(1.0 - float(next_dist) / 120.0, 0.0, 1.0),
 		"next_name": next_name,
-		"next_dist": next_dist,
+		"rank": scoring.rank_name(),
+		"rank_ratio": _rank_ratio(),
 		"kmh": int(round(train.sim.kmh())),
 	})
 	if missions.offered.size() == 2 and not _intro_active:
@@ -525,6 +598,17 @@ func _update_hud() -> void:
 		hud.set_contracts("", "")
 	if hud.is_shop_open():
 		hud.refresh_shop(ShopBuilder.build(economy, loco_json, econ_json))
+
+
+## Progress towards the next rank threshold, 0..1.
+func _rank_ratio() -> float:
+	var ranks := Scoring.RANKS
+	var idx := scoring.rank_index()
+	var cur := int(ranks[idx][1])
+	if idx + 1 >= ranks.size():
+		return 1.0
+	var nxt := int(ranks[idx + 1][1])
+	return clampf(float(scoring.score - cur) / maxf(float(nxt - cur), 1.0), 0.0, 1.0)
 
 
 func _on_contract_chosen(index: int) -> void:
@@ -596,6 +680,7 @@ func _on_intro_select(id: String) -> void:
 func _start_game() -> void:
 	_intro_active = false
 	intro.hide_screen()
+	_showroom.visible = false
 	var head := train.head()
 	var fwd := -head.global_basis.z
 	fwd.y = 0.0

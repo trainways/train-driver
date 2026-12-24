@@ -19,44 +19,26 @@
     ]
   },
   "stations": [
-    {
-      "id": "central",
-      "name": "Puffington Central",
-      "t": 0.06,
-      "side": 1,
-      "kind": "passenger"
-    },
-    {
-      "id": "bramley",
-      "name": "Bramley Woods",
-      "t": 0.33,
-      "side": -1,
-      "kind": "passenger"
-    },
-    {
-      "id": "moor",
-      "name": "Moor End",
-      "t": 0.61,
-      "side": 1,
-      "kind": "passenger"
-    },
-    {
-      "id": "pit",
-      "name": "Stone Pit Sidings",
-      "t": 0.86,
-      "side": -1,
-      "kind": "freight"
-    }
+    { "id": "central", "name": "Puffington Central", "t": 0.06, "side": 1,  "kind": "passenger" },
+    { "id": "granite", "name": "Granite Head",       "t": 0.19, "side": 1,  "kind": "quarry" },
+    { "id": "bramley", "name": "Bramley Woods",      "t": 0.33, "side": -1, "kind": "passenger" },
+    { "id": "market",  "name": "Market Square",      "t": 0.47, "side": 1,  "kind": "market" },
+    { "id": "moor",    "name": "Moor View Point",    "t": 0.61, "side": -1, "kind": "vista" },
+    { "id": "depot",   "name": "Willow Depot",       "t": 0.74, "side": 1,  "kind": "depot" },
+    { "id": "pit",     "name": "Stone Pit Sidings",  "t": 0.86, "side": -1, "kind": "freight" }
   ],
   "buildings": [
-    { "model": "building_shop", "station": "central", "along": 14.0, "side": 1, "back": 11.0, "rot_offset": 0.0 },
+    { "model": "building_shop",    "station": "central", "along": 14.0, "side": 1,  "back": 11.0, "rot_offset": 0.0 },
     { "model": "building_cottage", "station": "bramley", "along": -16.0, "side": -1, "back": 10.0, "rot_offset": 0.6 },
-    { "model": "building_cottage", "station": "moor", "along": 18.0, "side": 1, "back": 10.0, "rot_offset": -0.5 }
+    { "model": "building_shop",    "station": "market",  "along": 12.0, "side": 1,  "back": 12.0, "rot_offset": 0.3 },
+    { "model": "building_cottage", "station": "moor",    "along": 18.0, "side": -1, "back": 10.0, "rot_offset": -0.5 }
   ],
   "npcs": [
-    { "model": "npc_villager", "station": "central", "along": 5.0, "lateral": 3.2 },
+    { "model": "npc_villager", "station": "central", "along": 5.0,  "lateral": 3.2 },
     { "model": "npc_villager", "station": "bramley", "along": -6.0, "lateral": 3.2 },
-    { "model": "npc_villager", "station": "pit", "along": 4.0, "lateral": 3.2 }
+    { "model": "npc_villager", "station": "pit",     "along": 4.0,  "lateral": 3.2 },
+    { "model": "npc_villager", "station": "market",  "along": 3.0,  "lateral": 3.4 },
+    { "model": "npc_villager", "station": "depot",   "along": 4.0,  "lateral": 3.4 }
   ],
   "scatter": {
     "seed": 20261224,

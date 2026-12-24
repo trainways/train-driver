@@ -15,16 +15,20 @@ class_name ModelUtil
 
 
 ## Combined AABB of every MeshInstance3D under `root`, in root-parent space.
-## Includes `root`'s own transform. Works without the node being in the tree.
-static func local_aabb(root: Node) -> AABB:
+## Includes `root`'s own transform. Works without the node being in the
+## tree. Subtrees whose name starts with `skip_prefix` are ignored (used to
+## keep cartoon faces out of size measurements).
+static func local_aabb(root: Node, skip_prefix: String = "") -> AABB:
 	var acc := _Accumulator.new()
-	_accumulate(root, root.transform if root is Node3D else Transform3D(), acc)
+	_accumulate(root, root.transform if root is Node3D else Transform3D(), acc, skip_prefix)
 	if acc.empty:
 		return AABB()
 	return AABB(acc.mn, acc.mx - acc.mn)
 
 
-static func _accumulate(node: Node, xform: Transform3D, acc: _Accumulator) -> void:
+static func _accumulate(node: Node, xform: Transform3D, acc: _Accumulator, skip_prefix: String = "") -> void:
+	if skip_prefix != "" and String(node.name).begins_with(skip_prefix):
+		return
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
@@ -38,7 +42,7 @@ static func _accumulate(node: Node, xform: Transform3D, acc: _Accumulator) -> vo
 				)
 				acc.grow(c)
 	for child in node.get_children():
-		_accumulate(child, xform * (child.transform if child is Node3D else Transform3D()), acc)
+		_accumulate(child, xform * (child.transform if child is Node3D else Transform3D()), acc, skip_prefix)
 
 
 ## Scale + orient + re-centre a freshly instantiated model scene.
@@ -52,6 +56,8 @@ static func _accumulate(node: Node, xform: Transform3D, acc: _Accumulator) -> vo
 ##          0 = X, 1 = Y (height-fit props like trees/lamps), 2 = Z.
 static func fit_and_place(inst: Node3D, target_extent: float, rot_y: float = 0.0, axis: int = -1) -> float:
 	assert(inst.transform == Transform3D(), "fit_and_place expects a fresh instance")
+	_strip_skins(inst)
+	_disable_culling(inst)
 	inst.rotation.y = rot_y
 	var aabb := local_aabb(inst)
 	if aabb.size == Vector3.ZERO:
@@ -80,6 +86,39 @@ static func fit_and_place(inst: Node3D, target_extent: float, rot_y: float = 0.0
 		-(aabb.position.z + aabb.size.z * 0.5)
 	)
 	return scale_factor
+
+
+## Some FBX exports arrive with Armature/Skin whose bones carry baked-in
+## scales; the skinned render geometry then lands somewhere else entirely
+## even though the mesh's own AABB reads fine. We need no skeletal animation
+## for the toy look, so skins are stripped and meshes draw in bind pose.
+static func _strip_skins(inst: Node) -> void:
+	if inst is MeshInstance3D:
+		var mi := inst as MeshInstance3D
+		if mi.skin != null:
+			print("DBG stripped skin on ", mi.name)
+			mi.skin = null
+	for child in inst.get_children():
+		_strip_skins(child)
+
+
+## Some exported meshes carry inverted normals or corrupted baked vertex
+## colours (a known export quirk of some of these FBX files: vertex colour
+## multiplied into albedo blanks the fragments). These are chunky toy-style
+## assets with no real vertex-colour art, so the prepare pass disables both
+## culling and vertex-colour albedo — reliably visible for negligible cost.
+static func _disable_culling(inst: Node) -> void:
+	if inst is MeshInstance3D:
+		var mi := inst as MeshInstance3D
+		if mi.mesh != null:
+			for i in range(mi.mesh.get_surface_count()):
+				var m := mi.mesh.surface_get_material(i)
+				if m is BaseMaterial3D:
+					var b := m as BaseMaterial3D
+					b.cull_mode = BaseMaterial3D.CULL_DISABLED
+					b.vertex_color_use_as_albedo = false
+	for child in inst.get_children():
+		_disable_culling(child)
 
 
 ## Find the first AnimationPlayer under `inst` (if any).
@@ -117,6 +156,8 @@ static func tint(inst: Node, color: Color) -> void:
 	var stack: Array[Node] = [inst]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
+		if String(n.name).begins_with("Face"):
+			continue  # faces keep their own colours
 		if n is MeshInstance3D:
 			var mi := n as MeshInstance3D
 			if mi.mesh == null:

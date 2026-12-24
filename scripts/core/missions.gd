@@ -101,7 +101,7 @@ func _make_contract() -> Dictionary:
 		kind = "passengers"
 	var pool: Array = []
 	for st in _stations:
-		if (kind == "cargo") == (String(st.get("kind", "")) == "freight"):
+		if (kind == "cargo") == Places.receives_cargo(String(st.get("kind", ""))):
 			pool.append(st)
 	if pool.is_empty():
 		pool = _stations

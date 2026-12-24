@@ -162,13 +162,13 @@ func _random_dest(rng: RandomNumberGenerator) -> String:
 
 
 func _regen(dt: float) -> void:
-	if kind == "passenger":
+	if Places.takes_passengers(kind):
 		if waiting_pax < 8:
 			_pax_t += dt
 			if _pax_t >= pax_regen_per:
 				_pax_t = 0.0
 				waiting_pax += 1
-	else:
+	elif Places.receives_cargo(kind):
 		if cargo_demand < 8:
 			_cargo_t += dt
 			if _cargo_t >= cargo_regen_per:

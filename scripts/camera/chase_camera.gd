@@ -10,9 +10,13 @@ extends Camera3D
 class_name ChaseCamera
 
 
-enum Mode { CHASE, CLOSE, TOP, ORBIT }
+enum Mode { CHASE, CLOSE, TOP, ORBIT, PRODUCT }
 
 var mode := Mode.CHASE
+
+## Fixed product-shot offsets used by the intro carousel (set by Main).
+var product_pos_off := Vector3(11.0, 5.0, 12.0)
+var product_focus_off := Vector3.ZERO
 
 var _smooth_pos := Vector3.INF
 var _smooth_focus := Vector3.INF
@@ -58,6 +62,9 @@ func follow(train: Node3D, delta: float, override: Dictionary = {}) -> void:
 				_orbit_a += delta * 0.35
 				desired_pos = pos + Vector3(cos(_orbit_a), 0.0, sin(_orbit_a)) * 13.0 + Vector3.UP * 6.0
 				desired_focus = pos + Vector3.UP * 1.5
+			Mode.PRODUCT:
+				desired_pos = pos + product_pos_off
+				desired_focus = pos + product_focus_off + Vector3.UP * 1.4
 
 	if not _snapped:
 		_smooth_pos = desired_pos
@@ -88,4 +95,6 @@ func mode_name() -> String:
 			return "Close"
 		Mode.ORBIT:
 			return "Orbit"
+		Mode.PRODUCT:
+			return "Product"
 	return "Top"
