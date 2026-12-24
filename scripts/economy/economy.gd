@@ -22,6 +22,8 @@ var extra_wagons := 0
 ## Persistent FSM memory per character id — what the crew remembers about
 ## you across sessions. Written by Main, saved with everything else.
 var npc_memory := {}
+## Best completed runs, highest first: [{score, coins, rank}] (top 5).
+var records: Array = []
 
 var _fares: Dictionary = {}
 var _liveries: Array = []
@@ -126,6 +128,23 @@ func add_coins(n: int) -> void:
 func add_delivery() -> void:
 	deliveries += 1
 	_dirty = true
+
+
+## File a completed run on the leaderboard. Returns true when it made the
+## board (highest first, five slots). Sanitised on the way in and out.
+func add_record(run_score: int, run_coins: int, rank_name: String) -> bool:
+	var entry := {
+		"score": maxi(run_score, 0),
+		"coins": maxi(run_coins, 0),
+		"rank": String(rank_name),
+	}
+	var made: bool = records.size() < 5 or int(entry.score) > int(records[records.size() - 1].score)
+	records.append(entry)
+	records.sort_custom(func(a, b) -> bool: return int(a.score) > int(b.score))
+	while records.size() > 5:
+		records.pop_back()
+	_dirty = true
+	return made
 	changed.emit()
 
 
@@ -209,6 +228,7 @@ func to_dict() -> Dictionary:
 		"extra_carriages": extra_carriages,
 		"extra_wagons": extra_wagons,
 		"npc_memory": npc_memory.duplicate(true),
+		"records": records.duplicate(true),
 	}
 
 
@@ -223,6 +243,7 @@ func from_dict(d: Dictionary) -> void:
 	extra_wagons = clampi(int(d.get("extra_wagons", 0)), 0, _max_extra_wagons)
 	var mem: Variant = d.get("npc_memory", {})
 	npc_memory = mem if mem is Dictionary else {}
+	records = _clean_records(d.get("records", []))
 	# Sanitise: never allow an inconsistent state.
 	if not (livery in unlocked_liveries):
 		livery = "classic"
@@ -232,6 +253,28 @@ func from_dict(d: Dictionary) -> void:
 		unlocked_liveries = ["classic"]
 	if unlocked_locos.is_empty():
 		unlocked_locos = ["puffer"]
+
+
+## Leaderboard entries survive saves only as sane, ordered, capped rows.
+static func _clean_records(raw: Variant) -> Array:
+	if not (raw is Array):
+		return []
+	var out: Array = []
+	for r in raw:
+		if not (r is Dictionary):
+			continue
+		var sc: Variant = r.get("score", null)
+		if not (sc is int or sc is float):
+			continue  # a row without a real number is not a run
+		out.append({
+			"score": clampi(int(r.get("score", 0)), 0, 999999),
+			"coins": clampi(int(r.get("coins", 0)), 0, 999999),
+			"rank": String(r.get("rank", "Driver")),
+		})
+	out.sort_custom(func(a, b) -> bool: return int(a.score) > int(b.score))
+	while out.size() > 5:
+		out.pop_back()
+	return out
 
 
 func save_game() -> void:

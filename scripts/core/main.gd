@@ -102,6 +102,7 @@ var _tt_pivot: Node3D = null
 var _tt_base_yaw := 0.0
 var _tt_rot := 0.0
 var _tt_target_rot := 0.0
+var _yard_board: Label3D = null
 var _blink_t := 0.0
 var _points_toast_done := false
 var _yard_counted := false
@@ -483,6 +484,25 @@ func _build_terminus_and_turntable() -> void:
 	label.modulate = Color(1.0, 0.85, 0.4)
 	label.position = base + side + Vector3.UP * 2.6
 	add_child(label)
+	# Chalkboard: the best runs of the day, written by the economy's save.
+	_yard_board = Label3D.new()
+	_yard_board.font_size = 34
+	_yard_board.pixel_size = 0.016
+	_yard_board.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_yard_board.outline_size = 8
+	_yard_board.modulate = Color(0.95, 0.95, 0.9)
+	_yard_board.position = base + side * 1.2 - (fr["tangent"] as Vector3) * 4.0 + Vector3.UP * 2.0
+	add_child(_yard_board)
+	var board_post := MeshInstance3D.new()
+	var bpm := CylinderMesh.new()
+	bpm.top_radius = 0.07
+	bpm.bottom_radius = 0.09
+	bpm.height = 2.0
+	board_post.mesh = bpm
+	board_post.position = base + side * 1.2 - (fr["tangent"] as Vector3) * 4.0 + Vector3.UP * 1.0
+	board_post.material_override = _flat_col(Color(0.35, 0.26, 0.18), 0.9)
+	add_child(board_post)
+	_refresh_yard_board()
 
 	# Turntable: sunken pit disc, rim ring, and a rotating bridge on a pivot.
 	var tt_pos: Vector3 = r.curve.point_at(r.turntable_s)
@@ -682,6 +702,7 @@ func _park_at_terminus() -> void:
 	var r: RailNetwork.Route = net.route(_route_id)
 	if r != null:
 		train.sim.s = r.turntable_s
+	_refresh_yard_board()
 	hud.toast("Parked at Minehead — whistle to spin the turntable!", Color(1.0, 0.95, 0.6))
 	for c in _crew:
 		(c as Character).machine.send("parked")
@@ -695,6 +716,7 @@ func _park_at_terminus() -> void:
 				_show_briefing()
 			else:
 				hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))
+				_record_run()
 
 
 func _turntable_depart() -> void:
@@ -708,6 +730,29 @@ func _turntable_depart() -> void:
 	audio.play("chime")
 	for c in _crew:
 		(c as Character).machine.send("departed")
+
+
+## ---- leaderboard: the Yard chalkboard -------------------------------------
+
+func _record_run() -> void:
+	var made := economy.add_record(scoring.score, economy.coins, scoring.rank_name())
+	_refresh_yard_board()
+	if made:
+		hud.toast("Your run is on the Yard board!", Color(1.0, 0.9, 0.4))
+		audio.play("chime")
+
+
+func _refresh_yard_board() -> void:
+	if _yard_board == null:
+		return
+	var lines := "BEST RUNS"
+	if economy.records.is_empty():
+		lines += "\nNo runs yet —\nbe the first!"
+	else:
+		for i in range(mini(3, economy.records.size())):
+			var r: Dictionary = economy.records[i]
+			lines += "\n%d. %d pts · %s" % [i + 1, int(r.score), String(r.rank)]
+	_yard_board.text = lines
 
 
 ## ---- crew: people driven by declarative FSMs ------------------------------
@@ -1130,6 +1175,7 @@ func _handle_station_event(ev: Dictionary) -> void:
 				hud.toast("Mission complete! +25 pts", Color(1.0, 0.9, 0.4))
 				if campaign.done():
 					hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))
+					_record_run()
 				else:
 					_show_briefing()
 			_check_rank()

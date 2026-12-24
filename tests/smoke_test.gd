@@ -814,6 +814,22 @@ func _test_economy() -> void:
 	check(eco.buy_locomotive("rosie"), "buy Rosie")
 	check(eco.locomotive == "rosie", "Rosie drives")
 	check(eco.buy_locomotive("rosie"), "re-selecting owned loco is free")
+	# Leaderboard: top-five board, sorted, sanitised on the way through save.
+	for r in [[10, 5, "Driver"], [90, 40, "Stationmaster"], [50, 20, "Driver"], [70, 30, "Guard"], [20, 9, "Driver"], [80, 35, "Guard"]]:
+		eco.add_record(int(r[0]), int(r[1]), String(r[2]))
+	check(eco.records.size() == 5, "board holds five runs (got %d)" % eco.records.size())
+	check(int(eco.records[0].score) == 90, "highest run leads (got %d)" % int(eco.records[0].score))
+	var ordered := true
+	for i in range(1, eco.records.size()):
+		if int(eco.records[i - 1].score) < int(eco.records[i].score):
+			ordered = false
+	check(ordered, "board stays sorted")
+	check(not eco.add_record(1, 1, "Nobody"), "a weak run makes no board")
+	var dirty := Economy.new()
+	dirty.from_dict({"records": [{"score": -5}, {"score": "lots"}, 42, {"score": 10, "coins": 3, "rank": "x"}], "npc_memory": "nope"})
+	check(dirty.records.size() == 2, "garbage rows are dropped (got %d)" % dirty.records.size())
+	check(int(dirty.records[0].score) == 10, "clean row survives sanitising")
+	check(dirty.npc_memory.is_empty(), "non-dictionary memory becomes empty")
 	# Insufficient funds path.
 	var poor := Economy.new()
 	poor.configure(econ_json, loco_json)
