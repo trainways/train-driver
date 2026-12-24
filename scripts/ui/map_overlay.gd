@@ -16,8 +16,8 @@ func _ready() -> void:
 
 
 const MAP_W := 1080.0
-const MAP_H := 520.0
-const MARGIN := 70.0
+const MAP_H := 460.0
+const MARGIN := 84.0
 
 var _dim: ColorRect
 var _map: Control
@@ -53,6 +53,9 @@ func build(polylines: Array, markers: Array) -> void:
 			mx = mx.max(v)
 	var span := Vector2(maxf(mx.x - mn.x, 1.0), maxf(mx.y - mn.y, 1.0))
 	var sc := minf((MAP_W - MARGIN * 2.0) / span.x, (MAP_H - MARGIN * 2.0) / span.y)
+	# Tall networks (a long branch north) would leave side gaps under uniform
+	# scaling: stretch horizontally, capped so nothing ever looks squashed.
+	var stretch := clampf((MAP_W - MARGIN * 2.0) / maxf(span.x * sc, 1.0), 1.0, 2.2)
 	var centre := (mn + mx) * 0.5
 
 	for pl in polylines:
@@ -60,13 +63,13 @@ func build(polylines: Array, markers: Array) -> void:
 		var src: Array = pl.pts
 		var stride := 8 if src.size() > 200 else 1
 		for i in range(0, src.size(), stride):
-			pts2d.append(_project(src[i], mn, centre, sc))
+			pts2d.append(_project(src[i], mn, centre, sc, stretch))
 		if bool(pl.closed) and pts2d.size() > 1:
 			pts2d.append(pts2d[0])
 		_lines_2d.append({"pts": pts2d, "closed": bool(pl.closed), "width": float(pl.get("width", 5.0))})
 
 	for m in markers:
-		var p2 := _project(m.pos, mn, centre, sc)
+		var p2 := _project(m.pos, mn, centre, sc, stretch)
 		_marks_2d.append({
 			"p": p2,
 			"kind": String(m.get("kind", "station")),
@@ -75,6 +78,7 @@ func build(polylines: Array, markers: Array) -> void:
 		})
 		if bool(m.get("goal", false)):
 			_goal_2d = p2
+	_layout_labels()
 
 	_begin_btn = Button.new()
 	_begin_btn.text = "BEGIN THE RUN"
@@ -98,6 +102,47 @@ func build(polylines: Array, markers: Array) -> void:
 	_begin_btn.offset_bottom = 792.0
 
 
+## Nudge station names into free air: try six offsets around each dot, keep
+## the first that clears every label placed so far. As the network grows the
+## map stays readable instead of turning into soup.
+const LABEL_DIRS := [
+	Vector2(15, -9), Vector2(15, 11), Vector2(-15, -9), Vector2(-15, 11),
+	Vector2(0, -28), Vector2(0, 32), Vector2(26, -20), Vector2(-26, -20),
+	Vector2(26, 22), Vector2(-26, 22), Vector2(0, -46), Vector2(0, 50),
+]
+
+
+func _layout_labels() -> void:
+	var placed: Array = []
+	for m in _marks_2d:
+		if String(m.kind) != "station" or String(m.label) == "":
+			continue
+		var base: Vector2 = m.p
+		var w := 8.6 * String(m.label).length() + 10.0
+		var h := 20.0
+		var chosen := Vector2(15, -9)
+		var ok := false
+		for d in LABEL_DIRS:
+			var rect := Rect2(base + d - Vector2(0, h * 0.5), Vector2(w, h))
+			if d.x < 0.0:
+				rect.position.x = base.x + d.x - w
+			var clash := false
+			for pr in placed:
+				if rect.intersects(pr):
+					clash = true
+					break
+			if not clash:
+				chosen = d
+				ok = true
+				placed.append(rect)
+				break
+		if not ok:
+			# Crowded corner: stagger downwards so nothing ever sits on top.
+			chosen = Vector2(14, 12 + float(placed.size()) * 6.0)
+			placed.append(Rect2(base + chosen - Vector2(0, h * 0.5), Vector2(w, h)))
+		m["loff"] = chosen
+
+
 func show_briefing(number: int, total: int, brief: String) -> void:
 	visible = true
 	for l in _text_labels:
@@ -108,7 +153,8 @@ func show_briefing(number: int, total: int, brief: String) -> void:
 	_add_banner(brief, Vector2(110, 66), 22, Color(0.8, 0.85, 0.9))
 	for m in _marks_2d:
 		if String(m.kind) == "station" and String(m.label) != "":
-			_add_text(String(m.label), (m.p as Vector2) + Vector2(14, -10), 17, Color(0.85, 0.9, 0.95))
+			var off: Vector2 = m.get("loff", Vector2(15, -9))
+			_add_text(String(m.label), (m.p as Vector2) + off, 17, Color(0.88, 0.92, 0.96))
 	_map.queue_redraw()
 
 
@@ -123,9 +169,9 @@ func _process(delta: float) -> void:
 	_map.queue_redraw()
 
 
-func _project(p: Variant, mn: Vector2, centre: Vector2, sc: float) -> Vector2:
+func _project(p: Variant, mn: Vector2, centre: Vector2, sc: float, stretch: float = 1.0) -> Vector2:
 	var v := Vector2(float((p as Vector3).x), float((p as Vector3).z))
-	return (v - centre) * sc + Vector2(MAP_W, MAP_H) * 0.5
+	return (v - centre) * Vector2(sc * stretch, sc) + Vector2(MAP_W, MAP_H) * 0.5
 
 
 func _add_text(text: String, pos: Vector2, size: int, color: Color) -> void:

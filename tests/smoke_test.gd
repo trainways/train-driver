@@ -751,6 +751,21 @@ func _test_characters() -> void:
 		check(machines.has(mid), "crew %s references a real machine" % String(cd.get("id", "?")))
 		var kind := String((cd.get("place", {}) as Dictionary).get("kind", ""))
 		check(kind in ["junction", "crossing", "terminus", "station"], "crew place kind known (%s)" % kind)
+	# Travellers: machines exist, kinds recognised, destinations real stops.
+	var netf := FileAccess.open("res://data/network.json", FileAccess.READ)
+	var stop_ids := {}
+	if netf != null:
+		var netj: Variant = JSON.parse_string(netf.get_as_text())
+		netf.close()
+		if netj is Dictionary:
+			var n: RailNetwork = RailNetwork.build(netj)
+			for sid in n.stop_ids():
+				stop_ids[sid] = true
+	for td in parsed.get("travellers", []):
+		check(machines.has(String(td.get("machine", ""))), "traveller %s references a real machine" % String(td.get("id", "?")))
+		check(String(td.get("kind", "")) in ["parrot", "puppy"], "traveller kind recognised")
+		check(stop_ids.has(String(td.get("dest", ""))) or stop_ids.is_empty(), "traveller destination is a real stop")
+		check(stop_ids.has(String((td.get("place", {}) as Dictionary).get("station", ""))) or stop_ids.is_empty(), "traveller home is a real stop")
 	# Behavioural smoke: the pointsman wakes, flags the road, remembers.
 	var pm := FsmMachine.build("pointsman", machines.get("pointsman", {}))
 	pm.start()

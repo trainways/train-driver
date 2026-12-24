@@ -66,6 +66,7 @@ var _stations: Array = []       # [{logic, node, meta}]
 var _station_by_id := {}
 var _station_side := {}
 var _crew: Array = []          # Character nodes running declarative machines
+var _travellers: Array = []    # Named riders: Pip the parrot, the puppy...
 var _rng := RandomNumberGenerator.new()
 var _btn_gas := false
 var _btn_brake := false
@@ -124,12 +125,27 @@ func _ready() -> void:
 	_build_economy_and_train()
 	_build_rail()
 	_build_crew()
+	_build_travellers()
 	_build_ui()
 	get_tree().set_auto_accept_quit(false)
 	train.step(0.0)
 	intro.setup(loco_json.get("locomotives", []), economy.unlocked_locos, economy.locomotive)
 	intro.set_accent(economy.livery_color(economy.livery))
 	intro.refresh()
+	if OS.has_environment("MINITRAINS_DUMP_FOLK"):
+		_dump_folk.call_deferred()
+
+
+## One-shot grounding report for tuning NPC placement: who stands where and
+## how deep their feet sit under the y=0 plane every surface agrees on.
+func _dump_folk() -> void:
+	await get_tree().create_timer(2.5).timeout
+	for c in _all_folk():
+		var ch := c as Character
+		var bb := ModelUtil.local_aabb(ch)
+		print("[folk] %s pos=(%.1f, %.2f, %.1f) feet_y=%.2f head_y=%.2f" % [
+			String(ch.char_id), ch.global_position.x, ch.global_position.y, ch.global_position.z,
+			bb.position.y, bb.position.y + bb.size.y])
 
 
 func _load_data() -> void:
@@ -305,7 +321,11 @@ func _build_scenery() -> void:
 		var n_curve: LineCurve = st_meta2.get("curve", curve)
 		var fr2 := n_curve.frame_at(float(st_meta2.s_stop) + float(n.get("along", 0.0)))
 		var side2 := float(_station_side.get(String(n.get("station", "")), 1))
-		var p2: Vector3 = (fr2["pos"] as Vector3) + (fr2["right"] as Vector3) * side2 * float(n.get("lateral", 3.2))
+		var lat2 := float(n.get("lateral", 3.2))
+		var p2: Vector3 = (fr2["pos"] as Vector3) + (fr2["right"] as Vector3) * side2 * lat2
+		# Anyone whose lateral lands on the slab stands on top of it.
+		if lat2 >= Station.PLATFORM_GAP and lat2 <= Station.PLATFORM_GAP + Station.PLATFORM_WIDTH:
+			p2.y += Station.PLATFORM_HEIGHT
 		inst2.position += p2
 		var to_track2 := (fr2["pos"] as Vector3) - p2
 		to_track2.y = 0.0
@@ -709,6 +729,10 @@ func _park_at_terminus() -> void:
 		train.sim.s = r.turntable_s
 	_refresh_yard_board()
 	hud.toast("Parked at Minehead — whistle to spin the turntable!", Color(1.0, 0.95, 0.6))
+	var north_r: RailNetwork.Route = net.route("north")
+	if north_r != null and not north_r.stops.is_empty():
+		var term_id := String(north_r.stops[north_r.stops.size() - 1].id)
+		_notify_travellers(term_id, true)
 	for c in _crew:
 		(c as Character).machine.send("parked")
 	if campaign.current_goal() == Campaign.YARD_GOAL and not _yard_counted:
@@ -783,6 +807,11 @@ func _build_crew() -> void:
 		var pos: Vector3 = (fr["pos"] as Vector3) \
 			+ (fr["right"] as Vector3) * side * 3.2 \
 			+ (fr["tangent"] as Vector3) * along
+		# Crew on the SAME side as the platform stand on top of the slab;
+		# anyone waiting across the line stays on the grass at ground level.
+		if String(place.get("kind", "")) == "station" \
+				and int(side) == int(_station_side.get(String(place.get("station", "")), 1)):
+			pos.y += Station.PLATFORM_HEIGHT
 		var to_track := (fr["pos"] as Vector3) - pos
 		to_track.y = 0.0
 		var yaw := atan2(-to_track.x, -to_track.z) if to_track.length_squared() > 1e-6 else 0.0
@@ -816,9 +845,68 @@ func _place_frame(place: Dictionary) -> Dictionary:
 func _tick_crew(dt: float) -> void:
 	var head_pos := train.head().global_position
 	var live := _mode == "run"
-	for c in _crew:
+	for c in _all_folk():
 		(c as Character).update_zone(head_pos, live, train.sim.v)
 		(c as Character).tick_machine(dt)
+
+
+## Travellers share the crew's placement machinery but ride the train.
+func _build_travellers() -> void:
+	var machines: Dictionary = characters_json.get("machines", {})
+	for td in characters_json.get("travellers", []):
+		var mdef: Dictionary = machines.get(String(td.get("machine", "")), {})
+		if mdef.is_empty():
+			continue
+		var fr := _place_frame(td.get("place", {}))
+		if fr.is_empty():
+			continue
+		var tr := Traveller.new()
+		tr.name = "Traveller_%s" % String(td.get("id", "npc"))
+		add_child(tr)
+		var place: Dictionary = td.get("place", {})
+		var side := float(place.get("side", 1))
+		var along := float(place.get("along", 0.0))
+		var pos: Vector3 = (fr["pos"] as Vector3) \
+			+ (fr["right"] as Vector3) * side * 2.6 \
+			+ (fr["tangent"] as Vector3) * along
+		if String(place.get("kind", "")) == "station" \
+				and int(side) == int(_station_side.get(String(place.get("station", "")), 1)):
+			pos.y += Station.PLATFORM_HEIGHT
+		var to_track := (fr["pos"] as Vector3) - pos
+		to_track.y = 0.0
+		var yaw := atan2(-to_track.x, -to_track.z) if to_track.length_squared() > 1e-6 else 0.0
+		tr.setup_traveller(td, mdef, economy.npc_memory.get(String(td.get("id", "")), {}), pos, yaw, train.head())
+		tr.reward_cb = func(amount: int) -> void:
+			economy.add_coins(amount)
+			hud.toast("%s sends thanks! +%d coins" % [String(td.get("id", "traveller")).capitalize(), amount], Color(1.0, 0.95, 0.6))
+			audio.play("chime")
+		tr.place_resolver = _traveller_spot
+		_travellers.append(tr)
+
+
+## Where a traveller settles after a delivery: beside the destination stop.
+func _traveller_spot(sid: String) -> Dictionary:
+	var meta := _station_meta_by_id(sid)
+	if meta.is_empty():
+		return {}
+	var c: LineCurve = meta.get("curve", curve)
+	var s := float(meta.s_stop) + 6.0
+	var fr := c.frame_at(s)
+	var side := float(meta.side)
+	var pos: Vector3 = (fr["pos"] as Vector3) + (fr["right"] as Vector3) * side * 2.8
+	pos.y += Station.PLATFORM_HEIGHT
+	var to_track := (fr["pos"] as Vector3) - pos
+	to_track.y = 0.0
+	var yaw := atan2(-to_track.x, -to_track.z) if to_track.length_squared() > 1e-6 else 0.0
+	return {"pos": pos, "yaw": yaw}
+
+
+## Everyone with a machine, crew and travellers alike.
+func _all_folk() -> Array:
+	var out: Array = []
+	out.append_array(_crew)
+	out.append_array(_travellers)
+	return out
 
 
 func _tick_signals() -> void:
@@ -1101,7 +1189,7 @@ func _apply_task(stopped: StationLogic) -> void:
 		_task_needed = int(desc.get("taps", 1))
 		_task_coins = int(desc.get("coins", 0))
 		_task_station = desc.get("station", null)
-	hud.set_station_task(String(desc.get("label", "")))
+	hud.set_station_task(String(desc.get("label", "")), String(desc.get("icon", "")))
 
 
 var _task_key := ""
@@ -1111,7 +1199,7 @@ var _task_coins := 0
 
 func _compute_task_desc(stopped: StationLogic) -> Dictionary:
 	if _mode == "parked":
-		return {"kind": "yardservices", "label": "OPEN THE YARD"}
+		return {"kind": "yardservices", "label": "OPEN THE YARD", "icon": "yard"}
 	if _mode == "run":
 		if _route_id == "main":
 			var jahead := absf(LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length))
@@ -1119,7 +1207,7 @@ func _compute_task_desc(stopped: StationLogic) -> Dictionary:
 				if not _points_toast_done:
 					_points_toast_done = true
 					hud.toast("Points ahead! Pick your road, then ease off to take them.", Color(1.0, 0.95, 0.6))
-				return {"kind": "points", "label": "POINTS → %s" % ("MINEHEAD" if _switch_aligned else "MAIN")}
+				return {"kind": "points", "label": "POINTS → %s" % ("MINEHEAD" if _switch_aligned else "MAIN"), "icon": "points"}
 		if stopped != null and not stopped.task_done:
 			var cfg: Dictionary = tasks_json.get(String(stopped.kind), {})
 			if not cfg.is_empty():
@@ -1132,6 +1220,7 @@ func _compute_task_desc(stopped: StationLogic) -> Dictionary:
 					"taps": taps,
 					"coins": int(cfg.get("coins", 0)),
 					"station": stopped,
+					"icon": String(stopped.kind),
 				}
 	return {}
 
@@ -1205,6 +1294,7 @@ func _handle_station_event(ev: Dictionary) -> void:
 			if scoring.streak >= 2:
 				hud.toast("Stop streak x%d!" % scoring.streak, Color(1.0, 0.75, 0.3))
 			var sid := String(ev.get("station", ""))
+			_notify_travellers(sid, true)
 			var comp: Variant = missions.on_delivery(sid, int(ev.get("delivered_pax", 0)), int(ev.get("delivered_cargo", 0)))
 			if comp != null:
 				economy.add_coins(int(comp.coins))
@@ -1232,6 +1322,18 @@ func _handle_station_event(ev: Dictionary) -> void:
 			var logic: StationLogic = _station_by_id.get(sid2)
 			var nm := logic.station_name if logic != null else "the stop"
 			hud.toast("Missed %s — stop in the white band!" % nm, Color(0.85, 0.85, 0.9))
+
+
+## A resolved stop is a moment for riders: board at home, alight at dest.
+func _notify_travellers(sid: String, docking_ok: bool) -> void:
+	for t in _travellers:
+		var tr := t as Traveller
+		if not docking_ok:
+			continue
+		if not tr.aboard and tr.home_id == sid:
+			tr.machine.send("dock")
+		elif tr.aboard and tr.dest_id == sid:
+			tr.machine.send("arrived")
 
 
 func _check_rank() -> void:
@@ -1284,7 +1386,7 @@ func _update_hud() -> void:
 	# Crew memories ride along with the save: what they remember about you
 	# (favours, visits, favourite celebration) survives between sessions.
 	var mem := {}
-	for c in _crew:
+	for c in _all_folk():
 		mem[String((c as Character).char_id)] = (c as Character).save()
 	economy.npc_memory = mem
 
@@ -1315,7 +1417,7 @@ func _on_whistle() -> void:
 	train.play_whistle()
 	audio.whistle(train.power)
 	# Everyone within earshot reacts in their own way.
-	for c in _crew:
+	for c in _all_folk():
 		var ch := c as Character
 		if ch.global_position.distance_to(train.head().global_position) <= 30.0:
 			ch.machine.send("whistle")
@@ -1487,7 +1589,7 @@ func _apply_dev_placement() -> void:
 			if ry != null:
 				_enter_route("north", ry.turntable_s, 1)
 				train.sim.v = 0.0
-				_mode = "parked"
+				_park_at_terminus()
 		"rejoin":
 			var rj: RailNetwork.Route = net.route("north")
 			if rj != null:

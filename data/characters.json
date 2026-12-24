@@ -2,13 +2,34 @@
   "machines": {
     "pointsman": {
       "initial": "off_duty",
-      "context": {"visits": 0, "mood": 0, "aligned": false},
+      "context": {
+        "visits": 0,
+        "mood": 0,
+        "aligned": false
+      },
       "states": {
         "off_duty": {
-          "entry": ["look_alive"],
-          "after": [{"in": 9.0, "target": "off_duty", "actions": ["yawn"]}],
+          "entry": [
+            "look_alive"
+          ],
+          "after": [
+            {
+              "in": 9.0,
+              "target": "off_duty",
+              "actions": [
+                "yawn"
+              ]
+            }
+          ],
           "on": {
-            "train_near": {"target": "on_duty", "guard": {"op": "lt", "a": "speed", "b": 14.0}}
+            "train_near": {
+              "target": "on_duty",
+              "guard": {
+                "op": "lt",
+                "a": "speed",
+                "b": 14.0
+              }
+            }
           }
         },
         "on_duty": {
@@ -16,21 +37,52 @@
           "states": {
             "watching": {
               "on": {
-                "points_set": {"target": "flagging", "actions": ["refresh_flag"]},
-                "whistle": {"target": "tipping", "assign": {"mood": 1}}
+                "points_set": {
+                  "target": "flagging",
+                  "actions": [
+                    "refresh_flag"
+                  ]
+                },
+                "whistle": {
+                  "target": "tipping",
+                  "assign": {
+                    "mood": 1
+                  }
+                }
               }
             },
             "flagging": {
-              "entry": ["raise_flag"],
-              "exit": ["lower_flag"],
+              "entry": [
+                "raise_flag"
+              ],
+              "exit": [
+                "lower_flag"
+              ],
               "on": {
-                "points_set": {"target": "flagging", "actions": ["refresh_flag"]},
-                "train_gone": {"target": "watching", "bump": {"visits": 1}}
+                "points_set": {
+                  "target": "flagging",
+                  "actions": [
+                    "refresh_flag"
+                  ]
+                },
+                "train_gone": {
+                  "target": "watching",
+                  "bump": {
+                    "visits": 1
+                  }
+                }
               }
             },
             "tipping": {
-              "entry": ["tip_cap"],
-              "after": [{"in": 1.6, "target": "watching"}]
+              "entry": [
+                "tip_cap"
+              ],
+              "after": [
+                {
+                  "in": 1.6,
+                  "target": "watching"
+                }
+              ]
             }
           }
         }
@@ -38,13 +90,32 @@
     },
     "crossing_keeper": {
       "initial": "resting",
-      "context": {"waves": 0},
+      "context": {
+        "waves": 0
+      },
       "states": {
         "resting": {
-          "entry": ["slouch"],
-          "after": [{"in": 7.0, "target": "resting", "actions": ["yawn"]}],
+          "entry": [
+            "slouch"
+          ],
+          "after": [
+            {
+              "in": 7.0,
+              "target": "resting",
+              "actions": [
+                "yawn"
+              ]
+            }
+          ],
           "on": {
-            "train_near": {"target": "on_duty", "guard": {"op": "lt", "a": "speed", "b": 16.0}}
+            "train_near": {
+              "target": "on_duty",
+              "guard": {
+                "op": "lt",
+                "a": "speed",
+                "b": 16.0
+              }
+            }
           }
         },
         "on_duty": {
@@ -52,36 +123,99 @@
           "states": {
             "watching": {
               "on": {
-                "train_near": {"target": "dancing", "guard": {"op": "lt", "a": "speed", "b": 9.0}}
+                "train_near": {
+                  "target": "dancing",
+                  "guard": {
+                    "op": "lt",
+                    "a": "speed",
+                    "b": 9.0
+                  }
+                }
               }
             },
             "dancing": {
-              "entry": ["dance"],
-              "exit": ["dance_stop"],
-              "on": {"train_gone": {"target": "watching"}}
+              "entry": [
+                "dance"
+              ],
+              "exit": [
+                "dance_stop"
+              ],
+              "on": {
+                "train_gone": {
+                  "target": "watching"
+                }
+              }
             }
           },
-          "on": {"whistle": {"target": "tipping", "bump": {"waves": 1}}}
+          "on": {
+            "whistle": {
+              "target": "tipping",
+              "bump": {
+                "waves": 1
+              }
+            }
+          }
         },
         "tipping": {
-          "entry": ["tip_cap"],
-          "after": [{"in": 1.4, "target": "on_duty.watching"}]
+          "entry": [
+            "tip_cap"
+          ],
+          "after": [
+            {
+              "in": 1.4,
+              "target": "on_duty.watching"
+            }
+          ]
         }
       }
     },
     "turntable_boy": {
       "initial": "playing",
-      "context": {"spins": 0, "favourite": "bow"},
+      "context": {
+        "spins": 0,
+        "favourite": "bow"
+      },
       "states": {
         "playing": {
-          "entry": ["idle_bounce"],
-          "after": [{"in": 6.0, "target": "playing", "actions": ["hum"]}],
-          "on": {"parked": {"target": "cheering", "actions": ["cheer"]}}
+          "entry": [
+            "idle_bounce"
+          ],
+          "after": [
+            {
+              "in": 6.0,
+              "target": "playing",
+              "actions": [
+                "hum"
+              ]
+            }
+          ],
+          "on": {
+            "parked": {
+              "target": "cheering",
+              "actions": [
+                "cheer"
+              ]
+            }
+          }
         },
         "cheering": {
-          "entry": ["celebrate"],
-          "exit": ["calm_down"],
-          "on": {"departed": {"target": "playing", "bump": {"spins": 1}, "actions": ["pick_favourite"]}}
+          "entry": [
+            "celebrate"
+          ],
+          "exit": [
+            "calm_down"
+          ],
+          "on": {
+            "departed": {
+              "target": "playing",
+              "bump": {
+                "spins": 1
+              },
+              "actions": [
+                "pick_favourite"
+              ]
+            }
+          }
         }
       }
     },
@@ -90,21 +224,218 @@
       "context": {},
       "states": {
         "mixing": {
-          "after": [{"in": 7.0, "target": "chattering"}],
-          "on": {"train_near": {"target": "watching", "guard": {"op": "lt", "a": "speed", "b": 10.0}}}
+          "after": [
+            {
+              "in": 7.0,
+              "target": "chattering"
+            }
+          ],
+          "on": {
+            "train_near": {
+              "target": "watching",
+              "guard": {
+                "op": "lt",
+                "a": "speed",
+                "b": 10.0
+              }
+            }
+          }
         },
         "chattering": {
-          "entry": ["say"],
-          "after": [{"in": 5.0, "target": "strolling"}],
-          "on": {"train_gone": {"target": "mixing"}}
+          "entry": [
+            "say"
+          ],
+          "after": [
+            {
+              "in": 5.0,
+              "target": "strolling"
+            }
+          ],
+          "on": {
+            "train_gone": {
+              "target": "mixing"
+            }
+          }
         },
         "strolling": {
-          "entry": ["stroll"],
-          "after": [{"in": 3.5, "target": "mixing"}]
+          "entry": [
+            "stroll"
+          ],
+          "after": [
+            {
+              "in": 3.5,
+              "target": "mixing"
+            }
+          ]
         },
         "watching": {
-          "entry": ["stand_up"],
-          "after": [{"in": 6.0, "target": "mixing"}]
+          "entry": [
+            "stand_up"
+          ],
+          "after": [
+            {
+              "in": 6.0,
+              "target": "mixing"
+            }
+          ]
+        }
+      }
+    },
+    "pip": {
+      "initial": "perched",
+      "context": {},
+      "states": {
+        "perched": {
+          "entry": [
+            "perk"
+          ],
+          "after": [
+            {
+              "in": 5.0,
+              "target": "perched",
+              "actions": [
+                "perk"
+              ]
+            }
+          ],
+          "on": {
+            "dock": {
+              "target": "boarding"
+            }
+          }
+        },
+        "boarding": {
+          "entry": [
+            "board"
+          ],
+          "after": [
+            {
+              "in": 1.2,
+              "target": "riding"
+            }
+          ]
+        },
+        "riding": {
+          "after": [
+            {
+              "in": 9.0,
+              "target": "riding",
+              "actions": [
+                "perk"
+              ]
+            }
+          ],
+          "on": {
+            "arrived": {
+              "target": "delivered",
+              "assign": {
+                "bonus": 15
+              }
+            }
+          }
+        },
+        "delivered": {
+          "entry": [
+            "salute",
+            "alight",
+            "reward"
+          ],
+          "after": [
+            {
+              "in": 4.0,
+              "target": "visiting"
+            }
+          ]
+        },
+        "visiting": {
+          "entry": [
+            "perk"
+          ],
+          "after": [
+            {
+              "in": 6.0,
+              "target": "perched"
+            }
+          ]
+        }
+      }
+    },
+    "puppy": {
+      "initial": "waiting",
+      "context": {},
+      "states": {
+        "waiting": {
+          "entry": [
+            "perk"
+          ],
+          "after": [
+            {
+              "in": 6.0,
+              "target": "waiting",
+              "actions": [
+                "perk"
+              ]
+            }
+          ],
+          "on": {
+            "dock": {
+              "target": "boarding"
+            }
+          }
+        },
+        "boarding": {
+          "entry": [
+            "board"
+          ],
+          "after": [
+            {
+              "in": 1.2,
+              "target": "riding"
+            }
+          ]
+        },
+        "riding": {
+          "after": [
+            {
+              "in": 8.0,
+              "target": "riding",
+              "actions": [
+                "perk"
+              ]
+            }
+          ],
+          "on": {
+            "arrived": {
+              "target": "reunited",
+              "assign": {
+                "bonus": 20
+              }
+            }
+          }
+        },
+        "reunited": {
+          "entry": [
+            "salute",
+            "alight",
+            "reward"
+          ],
+          "after": [
+            {
+              "in": 5.0,
+              "target": "happily_home"
+            }
+          ]
+        },
+        "happily_home": {
+          "after": [
+            {
+              "in": 10.0,
+              "target": "waiting",
+              "actions": [
+                "perk"
+              ]
+            }
+          ]
         }
       }
     }
@@ -115,37 +446,90 @@
       "machine": "pointsman",
       "model": "npc_villager",
       "flag": true,
-      "place": {"kind": "junction", "along": -5.0, "side": -1}
+      "place": {
+        "kind": "junction",
+        "along": -5.0,
+        "side": -1
+      }
     },
     {
       "id": "keeper",
       "machine": "crossing_keeper",
       "model": "npc_villager2",
-      "place": {"kind": "crossing", "along": 6.0, "side": 1}
+      "place": {
+        "kind": "crossing",
+        "along": 6.0,
+        "side": 1
+      }
     },
     {
       "id": "ttboy",
       "machine": "turntable_boy",
       "model": "npc_villager",
-      "place": {"kind": "terminus", "along": -7.0, "side": 1}
+      "place": {
+        "kind": "terminus",
+        "along": -7.0,
+        "side": 1
+      }
     },
     {
       "id": "folk_central",
       "machine": "townsfolk",
       "model": "npc_villager2",
-      "place": {"kind": "station", "station": "central", "along": 10.0, "side": -1}
+      "place": {
+        "kind": "station",
+        "station": "central",
+        "along": 10.0,
+        "side": 1
+      }
     },
     {
       "id": "folk_market",
       "machine": "townsfolk",
       "model": "npc_villager",
-      "place": {"kind": "station", "station": "market", "along": -8.0, "side": 1}
+      "place": {
+        "kind": "station",
+        "station": "market",
+        "along": -8.0,
+        "side": 1
+      }
     },
     {
       "id": "folk_granite",
       "machine": "townsfolk",
       "model": "npc_villager2",
-      "place": {"kind": "station", "station": "granite", "along": 6.0, "side": -1}
+      "place": {
+        "kind": "station",
+        "station": "granite",
+        "along": 6.0,
+        "side": 1
+      }
+    }
+  ],
+  "travellers": [
+    {
+      "id": "pip",
+      "machine": "pip",
+      "kind": "parrot",
+      "dest": "central",
+      "place": {
+        "kind": "station",
+        "station": "north_9",
+        "along": -5.0,
+        "side": -1
+      }
+    },
+    {
+      "id": "puppy",
+      "machine": "puppy",
+      "kind": "puppy",
+      "dest": "market",
+      "place": {
+        "kind": "station",
+        "station": "bramley",
+        "along": 7.0,
+        "side": -1
+      }
     }
   ]
 }

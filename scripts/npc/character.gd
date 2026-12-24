@@ -21,6 +21,7 @@ var _rng := RandomNumberGenerator.new()
 var _in_zone := false
 var _dance_tween: Tween = null
 var _base_y := 0.0
+var _rest_y := 0.0
 
 const PALETTE := [
 	Color(0.85, 0.45, 0.35), Color(0.35, 0.55, 0.8), Color(0.55, 0.7, 0.4),
@@ -63,16 +64,14 @@ func save() -> Dictionary:
 ## ---- visuals ---------------------------------------------------------------
 
 func _build_visual(def: Dictionary) -> void:
-	var model_name := String(def.get("model", "npc_villager"))
-	var path := ModelUtil.resolve_model(model_name)
-	if ResourceLoader.exists(path):
-		var packed: PackedScene = load(path)
-		if packed != null:
-			_model = packed.instantiate() as Node3D
-			ModelUtil.fit_and_place(_model, 1.7, 0.0, 1)
-			ModelUtil.tint(_model, PALETTE[_rng.randi_range(0, PALETTE.size() - 1)])
-			ModelUtil.play_idle(_model)
-			add_child(_model)
+	_build_figure(def)
+	if _model != null:
+		# Snap feet to the ground: nobody stands knee-deep in ballast. The
+		# offset is remembered as the resting pose so every tween below can
+		# land back on it instead of erasing the snap.
+		var bb := ModelUtil.local_aabb(_model)
+		_model.position.y -= bb.position.y
+		_rest_y = _model.position.y
 	if bool(def.get("flag", false)):
 		_flag_pivot = Node3D.new()
 		_flag_pivot.position = Vector3(0.45, 1.1, 0.0)
@@ -106,6 +105,21 @@ func _build_visual(def: Dictionary) -> void:
 	anchor_pos = global_position
 
 
+## The body itself: villagers by default; subclasses (Traveller) swap this
+## for their own creature while keeping bubbles and flags.
+func _build_figure(_def: Dictionary) -> void:
+	var model_name := String(_def.get("model", "npc_villager"))
+	var path := ModelUtil.resolve_model(model_name)
+	if ResourceLoader.exists(path):
+		var packed: PackedScene = load(path)
+		if packed != null:
+			_model = packed.instantiate() as Node3D
+			ModelUtil.fit_and_place(_model, 1.7, 0.0, 1)
+			ModelUtil.tint(_model, PALETTE[_rng.randi_range(0, PALETTE.size() - 1)])
+			ModelUtil.play_idle(_model)
+			add_child(_model)
+
+
 func _register_actions() -> void:
 	machine.register_action("look_alive", func(_m: FsmMachine, _i: Dictionary) -> void: _pulse())
 	machine.register_action("idle_bounce", func(_m: FsmMachine, _i: Dictionary) -> void: _pulse())
@@ -118,11 +132,11 @@ func _register_actions() -> void:
 	machine.register_action("tip_cap", func(_m: FsmMachine, _i: Dictionary) -> void: _hop(0.35))
 	machine.register_action("cap_up", func(_m: FsmMachine, _i: Dictionary) -> void: _hop(0.35))
 	machine.register_action("slouch", func(_m: FsmMachine, _i: Dictionary) -> void: _slouch())
-	machine.register_action("dance", _dance)
-	machine.register_action("dance_stop", _dance_stop)
+	machine.register_action("dance", func(_m: FsmMachine, _i: Dictionary) -> void: _dance())
+	machine.register_action("dance_stop", func(_m: FsmMachine, _i: Dictionary) -> void: _dance_stop())
 	machine.register_action("cheer", func(_m: FsmMachine, _i: Dictionary) -> void: _hop(0.5))
-	machine.register_action("celebrate", _celebrate)
-	machine.register_action("calm_down", _slouch_reset)
+	machine.register_action("celebrate", func(_m: FsmMachine, _i: Dictionary) -> void: _celebrate())
+	machine.register_action("calm_down", func(_m: FsmMachine, _i: Dictionary) -> void: _slouch_reset())
 	machine.register_action("pick_favourite", _pick_favourite)
 	machine.register_action("say", _say)
 	machine.register_action("stroll", _stroll)
@@ -130,10 +144,16 @@ func _register_actions() -> void:
 
 ## ---- little moves (all Tweens, settled poses kept tidy) ---------------------
 
+## The resting model pose: foot-snapped and ready to be returned to after
+## every hop, dance or stroll. Never Vector3.ZERO — that erases the snap.
+func _rest() -> Vector3:
+	return Vector3(0.0, _rest_y, 0.0)
+
+
 func _reset_pose() -> void:
 	if _model == null:
 		return
-	_model.position = Vector3.ZERO
+	_model.position = _rest()
 	_model.rotation = Vector3.ZERO
 	_model.scale = Vector3.ONE
 
@@ -158,8 +178,8 @@ func _hop(height: float) -> void:
 	if _model == null:
 		return
 	var t := create_tween()
-	t.tween_property(_model, "position", Vector3.UP * height, 0.16)
-	t.tween_property(_model, "position", Vector3.ZERO, 0.22)
+	t.tween_property(_model, "position", _rest() + Vector3.UP * height, 0.16)
+	t.tween_property(_model, "position", _rest(), 0.22)
 
 
 func _slouch() -> void:
@@ -191,7 +211,7 @@ func _dance_stop() -> void:
 	_dance_tween = null
 	if _model != null:
 		_model.rotation = Vector3.ZERO
-		_model.position = Vector3.ZERO
+		_model.position = _rest()
 
 
 func _celebrate() -> void:
@@ -247,10 +267,10 @@ func _stroll(_m: FsmMachine, _i: Dictionary) -> void:
 	var tw := create_tween()
 	var sign := 1.0 if _rng.randf() < 0.5 else -1.0
 	for step in range(4):
-		var target_x := sign * 1.1 if step % 2 == 0 else 0.0
+		var target_x := sign * 0.9 if step % 2 == 0 else 0.0
 		tw.tween_property(_model, "position:x", target_x, 0.42)
-		tw.parallel().tween_property(_model, "position:y", 0.14, 0.21)
-		tw.parallel().tween_property(_model, "position:y", 0.0, 0.21)
+		tw.parallel().tween_property(_model, "position:y", _rest_y + 0.14, 0.21)
+		tw.parallel().tween_property(_model, "position:y", _rest_y, 0.21)
 		sign = -sign
 
 
