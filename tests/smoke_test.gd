@@ -60,6 +60,9 @@ func _init() -> void:
 	_test_hats()
 	_group("playtest bench")
 	_test_playtest_menu()
+	_group("rivers & chat seam")
+	_test_rivers()
+	_test_chat_provider()
 
 	print("")
 	if failures == 0:
@@ -1116,3 +1119,54 @@ func _test_playtest_menu() -> void:
 	check(seen.size() >= 15, "bench covers the game (>=15 features)")
 	for want in ["task_passenger", "stop_off", "pip_ride", "turntable", "contract", "record"]:
 		check(seen.has(want), "bench covers %s" % want)
+
+
+# --------------------------------------------------------- rivers & chat seam
+
+func _test_rivers() -> void:
+	var c := _curve()
+	var cfg := {"s": c.length * 0.3, "width": 9.0, "length": 84.0, "bank": 7.0}
+	var plan := RiverPlan.layout(c, cfg)
+	var tangent: Vector3 = plan.tangent
+	var axis: Vector3 = plan.axis
+	check_near(tangent.dot(axis), 0.0, 1e-4, "river flows across the line at right angles")
+	check_near(c.distance_to(plan.center), 0.0, 0.5, "river centre sits on the curve")
+	check(float(plan.span) > float(plan.width), "bridge span clears the water")
+	var again := RiverPlan.layout(c, cfg)
+	check((again.center == plan.center) and (again.span == plan.span), "river layout is deterministic")
+	var root := RiverView.build(plan)
+	check(root.get_node_or_null("Water") != null, "river carries water")
+	check(root.get_node_or_null("Banks") != null, "river carries banks")
+	check(root.get_node_or_null("Bridge") != null, "river carries a bridge")
+	check(_count_meshes(root) >= 20, "bridge truss has plenty of steel")
+	root.free()
+	# Data sanity: every configured river anchors at a real stop.
+	var rj: Dictionary = _json("res://data/river.json")
+	var netf := FileAccess.open("res://data/network.json", FileAccess.READ)
+	var stop_ids := {}
+	if netf != null:
+		var netj: Variant = JSON.parse_string(netf.get_as_text())
+		netf.close()
+		if netj is Dictionary:
+			for sid in RailNetwork.build(netj).stop_ids():
+				stop_ids[sid] = true
+	for rc in rj.get("rivers", []):
+		check(stop_ids.has(String(rc.get("at_station", ""))), "river anchors at a real stop (%s)" % String(rc.get("at_station", "?")))
+		check(float(rc.get("width", 0)) > 0.0 and float(rc.get("length", 0)) > 0.0, "river dims positive")
+
+
+func _test_chat_provider() -> void:
+	var prov := ChatProvider.new()
+	prov.configure(_json("res://data/chat.json"))
+	var rng := _rng_test()
+	var union := {}
+	for mood in ["greet", "train_near", "parked", "generic"]:
+		var arr: Array = (prov.pools.get(mood, []) as Array)
+		check(not arr.is_empty(), "chat pool %s exists" % mood)
+		for l in arr:
+			union[String(l)] = true
+	for ctx in [{"greet": true}, {"train_near": true}, {"parked": true}, {}]:
+		var line := prov.line_for("villager", ctx, rng)
+		check(union.has(line), "provider speaks from its pools (%s)" % line)
+	var bare := ChatProvider.new()
+	check(bare.line_for("villager", {}, rng) == "…", "silent provider stays silent politely")

@@ -1,0 +1,6 @@
+{
+  "note": "Rivers cross the line perpendicular to it. 'at_station' anchors the crossing a few metres past a stop so platforms stay dry.",
+  "rivers": [
+    { "route": "north", "at_station": "north_4", "along": 16.0, "width": 9.0, "length": 84.0, "bank": 7.0 }
+  ]
+}

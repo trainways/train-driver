@@ -1,0 +1,9 @@
+{
+  "note": "Offline word pools for the railway folk. An LLM provider can later replace this file's role behind ChatProvider.line_for — same call, richer minds.",
+  "pools": {
+    "greet": ["hello!", "good day!", "oh, hi there!", "lovely weather!", "mind the gap!"],
+    "train_near": ["all aboard!", "wheee!", "nice engine!", "see you next stop!", "choo choo!", "here it comes!"],
+    "parked": ["toot toot!", "welcome to the yard!", "fresh paint today?", "rest your wheels."],
+    "generic": ["lovely day!", "yum!", "hee hee!", "toot toot!", "the stones are nice today.", "counting the sleepers…"]
+  }
+}

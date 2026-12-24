@@ -13,6 +13,7 @@ var machine: FsmMachine
 var anchor_pos := Vector3.ZERO
 var walk_axis := Vector3.ZERO   # platform tangent for real strolling steps
 var walk_range := 2.4           # how far along that axis a stroll may roam
+var chat_provider: ChatProvider = null
 
 var _model: Node3D = null
 var _flag_pivot: Node3D = null
@@ -160,7 +161,7 @@ func _register_actions() -> void:
 	machine.register_action("look_around", func(_m: FsmMachine, _i: Dictionary) -> void: _look_around())
 	machine.register_action("face_train", func(_m: FsmMachine, i: Dictionary) -> void: _face_train(i))
 	machine.register_action("chat", _chat)
-	machine.register_action("chatter_pop", func(_m: FsmMachine, _i: Dictionary) -> void: _bubble_line(CHAT_B[_rng.randi_range(0, CHAT_B.size() - 1)]))
+	machine.register_action("chatter_pop", func(_m: FsmMachine, _i: Dictionary) -> void: _bubble_line(_line({"train_near": true})))
 	# Proximity predicate the data uses to decide whether gossip is possible.
 	machine.register_guard("has_friend", func(_m: FsmMachine, _i: Dictionary) -> bool:
 		return _nearest_friend() != null)
@@ -273,6 +274,18 @@ func _say(_m: FsmMachine, _i: Dictionary) -> void:
 	_bubble_line(CHATTER[_rng.randi_range(0, CHATTER.size() - 1)])
 
 
+## What this character would say right now: provider first (the LLM seam),
+## shipped offline pools as the fallback so the game never goes silent.
+func _line(ctx: Dictionary) -> String:
+	if chat_provider != null:
+		return chat_provider.line_for("villager", ctx, _rng)
+	if bool(ctx.get("train_near", false)):
+		return CHAT_B[_rng.randi_range(0, CHAT_B.size() - 1)]
+	if bool(ctx.get("greet", false)):
+		return CHAT_A[_rng.randi_range(0, CHAT_A.size() - 1)]
+	return CHATTER[_rng.randi_range(0, CHATTER.size() - 1)]
+
+
 ## A little thought-pop with specific words above the head: pictures not prose.
 func _bubble_line(line: String) -> void:
 	if _bubble == null:
@@ -322,7 +335,7 @@ func _face_train(info: Dictionary) -> void:
 	# Watching a train deserves more than silence: a hello and a hop.
 	var t := create_tween()
 	t.tween_interval(0.35)
-	t.tween_callback(func() -> void: _bubble_line(CHAT_B[_rng.randi_range(0, CHAT_B.size() - 1)]))
+	t.tween_callback(func() -> void: _bubble_line(_line({"train_near": true})))
 	t.tween_interval(0.2)
 	t.tween_callback(func() -> void: _hop(0.16))
 
@@ -336,11 +349,11 @@ func _chat(_m: FsmMachine, _i: Dictionary) -> void:
 	var away := Vector3(friend.global_position.x, 0.0, friend.global_position.z) \
 		- Vector3(global_position.x, 0.0, global_position.z)
 	_turn_to(away)
-	_bubble_line(CHAT_A[_rng.randi_range(0, CHAT_A.size() - 1)])
+	_bubble_line(_line({"greet": true}))
 	_hop(0.12)
 	get_tree().create_timer(1.3).timeout.connect(func() -> void:
 		if is_instance_valid(friend):
-			friend._bubble_line(CHAT_B[_rng.randi_range(0, CHAT_B.size() - 1)])
+			friend._bubble_line(friend._line({"train_near": true}))
 			friend._hop(0.12))
 
 

@@ -16,6 +16,8 @@ const CAMPAIGN_PATH := "res://data/campaign.json"
 const NETWORK_PATH := "res://data/network.json"
 const CHARACTERS_PATH := "res://data/characters.json"
 const BIOME_PATH := "res://data/biomes.json"
+const RIVER_PATH := "res://data/river.json"
+const CHAT_PATH := "res://data/chat.json"
 
 ## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
 ## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
@@ -48,6 +50,8 @@ var campaign_json: Dictionary = {}
 var network_json: Dictionary = {}
 var characters_json: Dictionary = {}
 var biomes_json: Dictionary = {}
+var river_json: Dictionary = {}
+var _chat_prov: ChatProvider = null
 var net: RailNetwork
 var campaign: Campaign
 var _map_overlay: MapOverlay
@@ -128,6 +132,7 @@ func _ready() -> void:
 	_build_environment()
 	_build_track_and_stations()
 	_build_scenery()
+	_build_rivers()
 	_build_economy_and_train()
 	_build_rail()
 	_build_crew()
@@ -186,6 +191,9 @@ func _load_data() -> void:
 	network_json = _load_json(NETWORK_PATH, {})
 	characters_json = _load_json(CHARACTERS_PATH, {})
 	biomes_json = _load_json(BIOME_PATH, {"biomes": []})
+	river_json = _load_json(RIVER_PATH, {"rivers": []})
+	_chat_prov = ChatProvider.new()
+	_chat_prov.configure(_load_json(CHAT_PATH, {"pools": {}}))
 	net = RailNetwork.build(network_json)
 	var pts: Array = line_json.get("curve", {}).get("points", [])
 	curve = LineCurve.build(pts, bool(line_json.get("curve", {}).get("closed", true)), 0.5)
@@ -494,6 +502,24 @@ func _add_bed_regions(track: TrackBuilder, rid: String, r: RailNetwork.Route) ->
 			})
 	if not regions.is_empty():
 		track.add_ballast_regions(regions)
+
+
+## Rivers cut across the line where the data says so; Moss Bridge finally
+## earns its name with water flowing under a little girder span.
+func _build_rivers() -> void:
+	for rc in river_json.get("rivers", []):
+		var meta := _station_meta_by_id(String(rc.get("at_station", "")))
+		if meta.is_empty():
+			push_warning("Main: river anchored at unknown stop %s" % String(rc.get("at_station", "?")))
+			continue
+		var c: LineCurve = meta.get("curve", curve)
+		var cfg := {
+			"s": float(meta.s_stop) + float(rc.get("along", 0.0)),
+			"width": float(rc.get("width", 10.0)),
+			"length": float(rc.get("length", 80.0)),
+			"bank": float(rc.get("bank", 7.0)),
+		}
+		add_child(RiverView.build(RiverPlan.layout(c, cfg)))
 
 
 ## Ambient world motion each frame: sails spin, clouds ride the breeze.
@@ -934,6 +960,7 @@ func _build_crew() -> void:
 		var yaw := atan2(-to_track.x, -to_track.z) if to_track.length_squared() > 1e-6 else 0.0
 		var saved: Dictionary = economy.npc_memory.get(String(cd.get("id", "")), {})
 		ch.setup(cd, mdef, saved, pos, yaw)
+		ch.chat_provider = _chat_prov
 		if String(cd.get("machine", "")) == "townsfolk":
 			ch.walk_axis = fr["tangent"]
 			ch.walk_range = 2.4
@@ -973,6 +1000,7 @@ func _build_crew() -> void:
 		ch2.name = "Crowd_%d" % ni
 		add_child(ch2)
 		ch2.setup(cdef2, crowd_machine, economy.npc_memory.get(cid2, {}), p2, yaw2)
+		ch2.chat_provider = _chat_prov
 		ch2.walk_axis = fr2["tangent"]
 		ch2.walk_range = 2.4
 		_crew.append(ch2)
@@ -1960,6 +1988,12 @@ func _apply_dev_placement() -> void:
 		"crossing":
 			train.sim.s = fposmod(_crossing_s - 10.0, curve.length)
 			train.sim.v = 4.0
+		"river":
+			var rm := _station_meta_by_id("north_4")
+			var rn: RailNetwork.Route = net.route("north")
+			if rn != null and not rm.is_empty():
+				_enter_route("north", float(rm.s_stop) + 42.0, -1)
+				train.sim.v = 0.0
 
 
 func _rebuild_consist() -> void:
