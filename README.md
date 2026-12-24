@@ -1,5 +1,7 @@
 # Mini Trains
 
+![Mini Trains in action](docs/preview.png)
+
 A tiny, touch-first **drive-and-deliver** railway game for Godot 4.x — a
 deliberately simpler sibling of *Little Railway Worlds* (`../trainworld`),
 built from the same Meshy-generated model library.
