@@ -1,0 +1,71 @@
+{
+  "curve": {
+    "closed": true,
+    "points": [
+      [-130.0, 0.0, -30.0],
+      [-112.0, 0.0, -68.0],
+      [-64.0, 0.0, -90.0],
+      [-8.0, 0.0, -96.0],
+      [52.0, 0.0, -88.0],
+      [98.0, 0.0, -56.0],
+      [122.0, 0.0, -8.0],
+      [104.0, 0.0, 44.0],
+      [68.0, 0.0, 78.0],
+      [26.0, 0.0, 90.0],
+      [-2.0, 0.0, 66.0],
+      [-38.0, 0.0, 86.0],
+      [-84.0, 0.0, 72.0],
+      [-116.0, 0.0, 34.0]
+    ]
+  },
+  "stations": [
+    {
+      "id": "central",
+      "name": "Puffington Central",
+      "t": 0.06,
+      "side": 1,
+      "kind": "passenger"
+    },
+    {
+      "id": "bramley",
+      "name": "Bramley Woods",
+      "t": 0.33,
+      "side": -1,
+      "kind": "passenger"
+    },
+    {
+      "id": "moor",
+      "name": "Moor End",
+      "t": 0.61,
+      "side": 1,
+      "kind": "passenger"
+    },
+    {
+      "id": "pit",
+      "name": "Stone Pit Sidings",
+      "t": 0.86,
+      "side": -1,
+      "kind": "freight"
+    }
+  ],
+  "buildings": [
+    { "model": "building_shop", "pos": [-118.0, 0.0, -14.0], "rot_y": 1.2, "scale": 1.0 },
+    { "model": "building_cottage", "pos": [-70.0, 0.0, 52.0], "rot_y": -0.6, "scale": 1.0 },
+    { "model": "building_cottage", "pos": [86.0, 0.0, 62.0], "rot_y": 2.4, "scale": 0.9 }
+  ],
+  "npcs": [
+    { "model": "npc_villager", "station": "central", "offset": [3.0, 0.0, 4.0] },
+    { "model": "npc_villager", "station": "bramley", "offset": [-3.5, 0.0, -3.0] },
+    { "model": "npc_villager", "station": "pit", "offset": [4.0, 0.0, 2.0] }
+  ],
+  "scatter": {
+    "seed": 20261224,
+    "trees": 46,
+    "rocks": 14,
+    "flowers": 30,
+    "tree_clearance": 7.0,
+    "prop_clearance": 4.0,
+    "min_prop_spacing": 3.0,
+    "world_radius": 190.0
+  }
+}

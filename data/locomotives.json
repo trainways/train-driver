@@ -1,0 +1,57 @@
+{
+  "locomotives": [
+    {
+      "id": "puffer",
+      "name": "Puffer",
+      "description": "A cheerful little steam engine who puffs happily along the line.",
+      "model": "res://assets/models/train_steam/model.glb",
+      "model_rot_y": -1.5707963,
+      "fit_length": 5.4,
+      "chimney_offset": [
+        0.0,
+        2.9,
+        -1.6
+      ],
+      "steam": true,
+      "max_speed": 9.0,
+      "acceleration": 2.4,
+      "brake_force": 6.0,
+      "cost": 0
+    },
+    {
+      "id": "rosie",
+      "name": "Rosie",
+      "description": "Rosie the pink diesel \u2014 quick, clever and proud of it.",
+      "model": "res://assets/models/pink_diesel/pink_diesel.fbx",
+      "model_rot_y": 1.5707963,
+      "fit_length": 5.0,
+      "steam": false,
+      "max_speed": 13.0,
+      "acceleration": 3.4,
+      "brake_force": 7.5,
+      "cost": 300
+    }
+  ],
+  "cars": [
+    {
+      "id": "carriage",
+      "name": "Passenger Coach",
+      "kind": "passenger",
+      "model": "res://assets/models/carriage_passenger/model.glb",
+      "model_rot_y": -1.5707963,
+      "fit_length": 4.4,
+      "capacity": 8,
+      "cost": 80
+    },
+    {
+      "id": "wagon",
+      "name": "Freight Wagon",
+      "kind": "cargo",
+      "model": "res://assets/models/wagon_freight/model.glb",
+      "model_rot_y": -1.5707963,
+      "fit_length": 4.2,
+      "capacity": 6,
+      "cost": 100
+    }
+  ]
+}

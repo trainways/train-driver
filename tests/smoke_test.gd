@@ -1,0 +1,437 @@
+## smoke_test.gd — headless test suite for Mini Trains.
+##
+## Run with:  godot --headless -s tests/smoke_test.gd
+## Covers the pure/simulation layers only (curve, scatter, train physics,
+## station logic, economy, track mesh generation, model fitting) — no
+## rendering required. Exits non-zero on any failure.
+extends SceneTree
+
+
+var checks := 0
+var failures := 0
+var _current_group := ""
+
+
+func _init() -> void:
+	_group("line curve")
+	_test_curve()
+	_group("stations data")
+	_test_station_data()
+	_group("world scatter")
+	_test_scatter()
+	_test_lamps_skip_platforms()
+	_group("train simulation")
+	_test_train_sim()
+	_group("basis helpers")
+	_test_basis()
+	_group("station logic")
+	_test_station_logic()
+	_group("economy")
+	_test_economy()
+	_group("track geometry")
+	_test_track_meshes()
+	_group("model fitting")
+	_test_model_fit()
+
+	print("")
+	if failures == 0:
+		print("ALL PASS (%d checks)" % checks)
+	else:
+		print("FAILURES: %d of %d checks" % [failures, checks])
+	quit(1 if failures > 0 else 0)
+
+
+# ---------------------------------------------------------------- helpers
+
+func _group(name: String) -> void:
+	_current_group = name
+	print("-- %s" % name)
+
+
+func check(cond: bool, msg: String) -> void:
+	checks += 1
+	if not cond:
+		failures += 1
+		print("  FAIL [%s] %s" % [_current_group, msg])
+
+
+func check_near(a: float, b: float, tol: float, msg: String) -> void:
+	check(absf(a - b) <= tol, "%s (got %.4f want %.4f ±%.4f)" % [msg, a, b, tol])
+
+
+func _json(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	assert(f != null)
+	var d: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	return d
+
+
+func _curve() -> LineCurve:
+	var line := _json("res://data/line.json")
+	var pts: Array = line["curve"]["points"]
+	return LineCurve.build(pts, true, 0.5)
+
+
+# ------------------------------------------------------------------ tests
+
+func _test_curve() -> void:
+	var c := _curve()
+	check(c.length > 400.0, "loop should be substantial (got %.1f)" % c.length)
+	check(c.pts.size() > 400, "curve should be densely sampled (got %d)" % c.pts.size())
+	# Closure continuity.
+	var p0 := c.point_at(0.0)
+	var p_end := c.point_at(c.length - 1e-4)
+	check_near(p0.distance_to(p_end), 0.0, 0.01, "closed loop continuity")
+	# Wrap equivalence.
+	check_near(c.point_at(123.0).distance_to(c.point_at(123.0 + c.length)), 0.0, 1e-3, "arc length wraps")
+	# Tangents are unit vectors.
+	for s in [0.0, 50.0, 200.0, c.length * 0.75]:
+		check_near(c.tangent_at(s).length(), 1.0, 1e-3, "tangent normalized at %.0f" % s)
+	# nearest_s round trip.
+	var target := c.point_at(321.0)
+	check_near(c.nearest_s(target), 321.0, 1.5, "nearest_s round trip")
+	# Cumulative distances monotonic.
+	var mono := true
+	for i in range(1, c.cum.size()):
+		if c.cum[i] < c.cum[i - 1]:
+			mono = false
+			break
+	check(mono, "cumulative arc lengths monotonic")
+	# wrapped_delta symmetry.
+	var L := c.length
+	check_near(
+		LineCurve.wrapped_delta(10.0, 690.0, L) + LineCurve.wrapped_delta(690.0, 10.0, L),
+		0.0, 1e-6, "wrapped_delta antisymmetry"
+	)
+	# A delta just over half the loop maps to the short way round.
+	check(LineCurve.wrapped_delta(0.0, L * 0.6, L) < 0.0, "wrapped_delta takes short way")
+
+
+func _test_station_data() -> void:
+	var line := _json("res://data/line.json")
+	var c := _curve()
+	var defs: Array = line["stations"]
+	check(defs.size() >= 3, "should have several stations")
+	var ss: Array = []
+	var kinds := {}
+	for d in defs:
+		ss.append(float(d["t"]) * c.length)
+		kinds[String(d["kind"])] = true
+	check(kinds.has("passenger") and kinds.has("freight"), "mixed station kinds")
+	for i in range(ss.size()):
+		for j in range(i + 1, ss.size()):
+			var gap := absf(ss[i] - ss[j])
+			gap = mini(gap, c.length - gap)
+			check(gap > 40.0, "stations distinct along loop (%d vs %d, %.0f m apart)" % [i, j, gap])
+
+
+func _test_scatter() -> void:
+	var line := _json("res://data/line.json")
+	var c := _curve()
+	var cfg: Dictionary = line["scatter"]
+	var a := WorldScatter.generate(c, cfg, [])
+	var b := WorldScatter.generate(c, cfg, [])
+	check(a.size() == b.size(), "scatter deterministic size")
+	var same := true
+	for i in range(mini(a.size(), 30)):
+		if a[i]["kind"] != b[i]["kind"] or (a[i]["pos"] as Vector3).distance_to(b[i]["pos"] as Vector3) > 1e-6:
+			same = false
+			break
+	check(same, "scatter deterministic positions")
+	var clearance := float(cfg["tree_clearance"])
+	for e in a:
+		if String(e["kind"]) == "trees":
+			check(c.distance_to(e["pos"]) >= clearance - 0.5, "tree keeps clear of railway")
+
+
+func _test_lamps_skip_platforms() -> void:
+	# Regression: lamps used to land inside platforms near stops.
+	var line := _json("res://data/line.json")
+	var c := _curve()
+	var cfg: Dictionary = line["scatter"]
+	var keep_out: Array = []
+	for d in line["stations"]:
+		var fr := c.frame_at(float(d["t"]) * c.length)
+		keep_out.append({"pos": fr["pos"], "radius": 15.0})
+	var placements := WorldScatter.generate(c, cfg, keep_out)
+	for e in placements:
+		if String(e["kind"]) != "lamp":
+			continue
+		for zone in keep_out:
+			var dp := (e["pos"] as Vector3).distance_to(zone["pos"] as Vector3)
+			check(dp > float(zone["radius"]) - 3.0, "lamp clear of platform zone (d=%.1f)" % dp)
+
+
+func _test_train_sim() -> void:
+	var sim := TrainSim.new()
+	sim.loop_length = 500.0
+	sim.apply_loco_def({"max_speed": 9.0, "acceleration": 2.4, "brake_force": 6.0})
+	# Full throttle accelerates towards top speed.
+	var dist := 0.0
+	for _i in range(60 * 60):  # 60 s at 60 fps
+		sim.throttle = 1.0
+		sim.brake = 0.0
+		var v0 := sim.v
+		sim.step(1.0 / 60.0)
+		dist += sim.v / 60.0
+		check(sim.v >= v0 - 1e-9, "speed never decreases under power")
+	check(sim.v > 8.9, "reaches near top speed (got %.2f)" % sim.v)
+	check(dist > 450.0, "covers substantial distance (got %.1f)" % dist)
+	# Braking brings it cleanly to rest.
+	var brake_dist := 0.0
+	var steps := 0
+	while sim.v > 0.0 and steps < 600:
+		sim.throttle = 0.0
+		sim.brake = 1.0
+		sim.step(1.0 / 60.0)
+		brake_dist += sim.v / 60.0
+		steps += 1
+	check(sim.v == 0.0, "brake to full stop")
+	check(brake_dist < 20.0, "stops within sensible distance (got %.1f)" % brake_dist)
+	# Coast decays to rest too.
+	sim.throttle = 1.0
+	for _i in range(300):
+		sim.step(1.0 / 60.0)
+	var coast_steps := 0
+	while sim.v > 0.0 and coast_steps < 900:
+		sim.throttle = 0.0
+		sim.brake = 0.0
+		sim.step(1.0 / 60.0)
+		coast_steps += 1
+	check(sim.v == 0.0, "coast to rest")
+	check(sim.v >= 0.0, "never negative speed")
+
+
+func _test_basis() -> void:
+	for fwd in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3(0.3, 0, -1).normalized()]:
+		var b := Train._basis_from_fwd(fwd)
+		check_near(b.determinant(), 1.0, 1e-3, "basis right-handed for %s" % fwd)
+		# Local -Z (forward axis) must align with travel direction.
+		var mapped := b * Vector3(0, 0, -1)
+		check_near(mapped.dot(fwd.normalized()), 1.0, 1e-3, "forward aligns with -Z basis")
+
+
+func _mk_ctx(cap_pax: int, cap_cargo: int) -> Dictionary:
+	return {
+		"fares": {
+			"passenger_base": 3, "cargo_base": 5,
+			"perfect_bonus": 5, "good_bonus": 2,
+			"perfect_mult": 2.0, "good_mult": 1.5,
+		},
+		"pax_cap": cap_pax,
+		"cargo_cap": cap_cargo,
+		"rng": RandomNumberGenerator.new(),
+		"loop_length": 500.0,
+	}
+
+
+func _test_station_logic() -> void:
+	var ctx := _mk_ctx(8, 6)
+	# --- perfect passenger stop with deliveries
+	var st := StationLogic.new()
+	st.id = "central"
+	st.kind = "passenger"
+	st.s_stop = 100.0
+	st.destinations = ["central", "bramley", "moor"]
+	st.waiting_pax = 5
+	var train := {"pax": {"central": 3, "moor": 1}, "cargo": 0}
+	var events: Array = []
+	for _i in range(120):
+		var ev: Variant = st.tick(100.5, 0.0, 1.0 / 60.0, train, ctx)
+		if ev != null:
+			events.append(ev)
+	check(events.size() == 1 and String(events[0]["type"]) == "resolved", "resolves exactly one stop event")
+	var ev0: Dictionary = events[0]
+	check(String(ev0["grade"]) == "perfect", "0.5 m error grades perfect (got %s)" % ev0["grade"])
+	check(int(ev0["delivered_pax"]) == 3, "only passengers bound for here alight (got %d)" % int(ev0["delivered_pax"]))
+	# coins = 3 pax * 3 base * 2.0 mult + 5 perfect bonus = 23
+	check(int(ev0["coins"]) == 23, "perfect payout (got %d)" % int(ev0["coins"]))
+	check(int(ev0["boarded"]) == 5, "all waiting passengers board (got %d)" % int(ev0["boarded"]))
+	var total := 0
+	for k in train["pax"]:
+		total += int(train["pax"][k])
+	check(total == 6, "1 remaining + 5 boarded = 6 onboard (got %d)" % total)
+	check(total <= 8, "onboard respects capacity")
+	# --- good grade
+	var st2 := StationLogic.new()
+	st2.id = "bramley"
+	st2.kind = "passenger"
+	st2.s_stop = 100.0
+	st2.destinations = ["central", "bramley"]
+	st2.waiting_pax = 0
+	var t2 := {"pax": {"bramley": 2}, "cargo": 0}
+	var resolved2 := false
+	for _i in range(120):
+		var e2: Variant = st2.tick(102.0, 0.0, 1.0 / 60.0, t2, ctx)
+		if e2 != null:
+			resolved2 = true
+			check(String(e2["grade"]) == "good", "2 m error grades good (got %s)" % e2["grade"])
+			# coins = 2 * 3 * 1.5 + 2 = 11
+			check(int(e2["coins"]) == 11, "good payout (got %d)" % int(e2["coins"]))
+	check(resolved2, "second station resolves")
+	# --- ok grade, no bonus
+	var st3 := StationLogic.new()
+	st3.id = "moor"
+	st3.kind = "passenger"
+	st3.s_stop = 100.0
+	st3.waiting_pax = 0
+	var t3 := {"pax": {"moor": 1}, "cargo": 0}
+	var ok_ev: Dictionary = {}
+	for _i in range(120):
+		var e3: Variant = st3.tick(103.5, 0.0, 1.0 / 60.0, t3, ctx)
+		if e3 != null:
+			ok_ev = e3
+	check(not ok_ev.is_empty(), "far-but-in-zone stop still resolves")
+	check(String(ok_ev.get("grade", "")) == "ok", "3.5 m error grades ok (got %s)" % ok_ev.get("grade", "?"))
+	check(int(ok_ev.get("coins", -1)) == 3, "ok payout has no bonus (got %d)" % int(ok_ev.get("coins", -1)))
+	# --- missed: sweep through the zone at speed
+	var st4 := StationLogic.new()
+	st4.id = "pit"
+	st4.kind = "passenger"
+	st4.s_stop = 100.0
+	st4.waiting_pax = 0
+	var saw_missed := false
+	var s := 90.0
+	for _i in range(240):
+		s += 6.0 / 60.0  # 6 m/s through the zone
+		var e4: Variant = st4.tick(s, 6.0, 1.0 / 60.0, {"pax": {}, "cargo": 0}, ctx)
+		if e4 != null and String(e4["type"]) == "missed":
+			saw_missed = true
+	check(saw_missed, "blowing through the zone registers a miss")
+	# --- freight yard cycle
+	var st5 := StationLogic.new()
+	st5.id = "yard"
+	st5.kind = "freight"
+	st5.s_stop = 200.0
+	st5.cargo_demand = 5
+	var t5 := {"pax": {}, "cargo": 4}
+	var cargo_ev: Dictionary = {}
+	for _i in range(120):
+		var e5: Variant = st5.tick(200.3, 0.0, 1.0 / 60.0, t5, ctx)
+		if e5 != null:
+			cargo_ev = e5
+	check(int(cargo_ev.get("delivered_cargo", 0)) == 4, "delivers all cargo")
+	# 4 crates * 5 base * 2.0 mult + 5 bonus = 45
+	check(int(cargo_ev.get("coins", 0)) == 45, "cargo payout (got %d)" % int(cargo_ev.get("coins", 0)))
+	check(int(t5["cargo"]) == int(cargo_ev.get("loaded", 0)), "refilled with loaded crates")
+	check(int(t5["cargo"]) <= 6, "loading respects wagon capacity")
+	# --- regeneration over time
+	var st6 := StationLogic.new()
+	st6.id = "regen"
+	st6.kind = "passenger"
+	st6.waiting_pax = 0
+	st6.pax_regen_per = 1.0
+	for _i in range(130):
+		st6.tick(400.0, 9.0, 1.0 / 60.0, {"pax": {}, "cargo": 0}, ctx)
+	check(st6.waiting_pax >= 2, "waiting passengers regenerate over time (got %d)" % st6.waiting_pax)
+
+
+func _test_economy() -> void:
+	var econ_json := _json("res://data/economy.json")
+	var loco_json := _json("res://data/locomotives.json")
+	var eco := Economy.new()
+	eco.configure(econ_json, loco_json)
+	# configure() may have loaded a previous save from user:// — reset for determinism.
+	eco.reset_to_default()
+	check(eco.coins == int(econ_json["starting_coins"]), "starts with configured coins")
+	check(eco.locomotive == "puffer", "starts with the steam engine")
+	eco.add_coins(100)
+	check(eco.coins == int(econ_json["starting_coins"]) + 100, "coins add")
+	check(eco.buy_livery("ruby"), "can buy ruby livery")
+	check(eco.livery == "ruby", "livery equipped on purchase")
+	check(eco.buy_livery("ruby"), "re-wearing owned livery is free")
+	# Coach escalation and caps.
+	eco.add_coins(500)
+	check(eco.carriage_cost() == 80, "first extra coach costs 80")
+	check(eco.buy_carriage(), "buy first coach")
+	check(eco.carriage_cost() == 160, "second coach escalates to 160")
+	check(eco.buy_carriage(), "buy second coach")
+	check(not eco.can_buy_carriage(), "coach cap reached")
+	check(eco.consist_plan()["carriages"] == 3, "consist plan reflects purchases")
+	# Freight wagon.
+	check(eco.buy_wagon(), "buy wagon")
+	check(not eco.can_buy_wagon(), "wagon cap reached")
+	# Locomotive unlock.
+	eco.add_coins(500)
+	check(eco.buy_locomotive("rosie"), "buy Rosie")
+	check(eco.locomotive == "rosie", "Rosie drives")
+	check(eco.buy_locomotive("rosie"), "re-selecting owned loco is free")
+	# Insufficient funds path.
+	var poor := Economy.new()
+	poor.configure(econ_json, loco_json)
+	poor.reset_to_default()
+	check(not poor.buy_locomotive("rosie"), "cannot buy without coins")
+	check(poor.locomotive == "puffer", "failed purchase changes nothing")
+	# Serialisation round trip.
+	eco.deliveries = 7
+	var dict := eco.to_dict()
+	var restored := Economy.new()
+	restored.configure(econ_json, loco_json)
+	restored.from_dict(dict)
+	check(restored.coins == eco.coins and restored.deliveries == 7, "dict round trip preserves state")
+	check(restored.locomotive == "rosie" and restored.livery == "ruby", "unlocks restored")
+	# Corrupt/empty dicts sanitise instead of crashing.
+	restored.from_dict({})
+	check(restored.locomotive == "puffer" and restored.livery == "classic", "empty dict sanitises")
+	restored.from_dict({"locomotive": "not_a_loco", "livery": "not_a_livery", "unlocked_locos": [], "unlocked_liveries": []})
+	check(restored.locomotive == "puffer", "inconsistent state sanitised")
+	# File save/load.
+	eco.save_game()
+	var reloaded := Economy.new()
+	reloaded.configure(econ_json, loco_json)
+	check(reloaded.load_game(), "save file loads")
+	check(reloaded.coins == eco.coins and reloaded.deliveries == eco.deliveries, "file round trip preserves state")
+	# Free test doubles so the ObjectDB stays clean at exit.
+	eco.free()
+	poor.free()
+	restored.free()
+	reloaded.free()
+
+
+func _test_track_meshes() -> void:
+	var c := _curve()
+	var tb := TrackBuilder.new()
+	tb.build(c)
+	var ballast := tb.get_node_or_null("Ballast") as MeshInstance3D
+	check(ballast != null, "ballast ribbon built")
+	if ballast != null and ballast.mesh is ArrayMesh:
+		var arrays := (ballast.mesh as ArrayMesh).surface_get_arrays(0)
+		check((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 1000, "ballast densely tessellated")
+	var rails_l := tb.get_node_or_null("RailLeft")
+	var rails_r := tb.get_node_or_null("RailRight")
+	check(rails_l != null and rails_r != null, "both rails built")
+	var sleepers := tb.get_node_or_null("Sleepers") as MultiMeshInstance3D
+	check(sleepers != null, "sleepers built")
+	if sleepers != null:
+		check(sleepers.multimesh.instance_count > 200, "sleeper count sensible (got %d)" % sleepers.multimesh.instance_count)
+	tb.free()
+
+
+func _test_model_fit() -> void:
+	# Synthetic box model: 2 x 1 x 0.5, origin at a corner.
+	var inst := Node3D.new()
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(2.0, 1.0, 0.5)
+	mi.mesh = bm
+	# Offset the mesh so the instance origin is NOT centred.
+	mi.position = Vector3(1.0, 0.5, 0.25)
+	inst.add_child(mi)
+	var scale := ModelUtil.fit_and_place(inst, 4.0, 0.0)
+	check_near(scale, 2.0, 1e-3, "scale fits longest horizontal extent to target")
+	var aabb := ModelUtil.local_aabb(inst)
+	check_near(maxf(aabb.size.x, aabb.size.z), 4.0, 1e-2, "fitted extent equals target")
+	check_near(aabb.position.y, 0.0, 1e-2, "base sits on y=0")
+	check_near(aabb.position.x + aabb.size.x * 0.5, 0.0, 1e-2, "centred on X")
+	check_near(aabb.position.z + aabb.size.z * 0.5, 0.0, 1e-2, "centred on Z")
+	# Height-fit mode (axis = 1).
+	var inst2 := Node3D.new()
+	var mi2 := MeshInstance3D.new()
+	mi2.mesh = bm
+	inst2.add_child(mi2)
+	ModelUtil.fit_and_place(inst2, 3.0, 0.0, 1)
+	var aabb2 := ModelUtil.local_aabb(inst2)
+	check_near(aabb2.size.y, 3.0, 1e-2, "height fit works on Y axis")
+	inst.free()
+	inst2.free()
