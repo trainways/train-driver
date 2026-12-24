@@ -57,10 +57,15 @@ static func grade_for(err_abs: float) -> String:
 ## Advance one frame. Mutates `train` ({pax: {dest_id: n}, cargo: int})
 ## and returns an event dictionary or null.
 ## ctx: {"fares": Dictionary, "pax_cap": int, "cargo_cap": int,
-##       "rng": RandomNumberGenerator}
+##       "rng": RandomNumberGenerator, "loop_length": float,
+##       "closed": bool, "cargo_sources": Array, "cargo_sinks": Array}
 func tick(train_s: float, train_v: float, dt: float, train: Dictionary, ctx: Dictionary) -> Variant:
 	_regen(dt)
-	var delta := LineCurve.wrapped_delta(train_s, s_stop, _loop_len(ctx))
+	# Closed circuits measure distance the short way round; open routes use a
+	# plain signed difference (no wrap-around past the ends).
+	var delta := train_s - s_stop
+	if bool(ctx.get("closed", true)):
+		delta = LineCurve.wrapped_delta(train_s, s_stop, _loop_len(ctx))
 	var ad := absf(delta)
 	var ev: Variant = null
 	if ad <= zone_half:
@@ -113,19 +118,28 @@ func _resolve(err_abs: float, train: Dictionary, ctx: Dictionary) -> Dictionary:
 	}
 	var coins := 0
 
-	if kind == "freight":
-		var delivered := int(train.get("cargo", 0))
-		if delivered > 0:
-			coins += int(round(float(delivered) * float(fares.get("cargo_base", 5)) * mult))
-			train["cargo"] = 0
-			result["delivered_cargo"] = delivered
-		var free := int(ctx.get("cargo_cap", 0))
-		var load := mini(cargo_demand, maxi(free, 0))
-		if load > 0:
-			train["cargo"] = int(train.get("cargo", 0)) + load
-			cargo_demand -= load
-			result["loaded"] = load
-	else:
+	# Cargo follows the network's roles: sources load crates, sinks accept
+	# deliveries (freight stations are always both, for legacy lines).
+	var sources: Array = ctx.get("cargo_sources", ["freight"])
+	var sinks: Array = ctx.get("cargo_sinks", ["freight"])
+	var is_source: bool = kind in sources
+	var is_sink: bool = kind == "freight" or kind in sinks
+	if is_source or is_sink:
+		if is_sink:
+			var delivered := int(train.get("cargo", 0))
+			if delivered > 0:
+				coins += int(round(float(delivered) * float(fares.get("cargo_base", 5)) * mult))
+				train["cargo"] = 0
+				result["delivered_cargo"] = delivered
+		if is_source:
+			var free := int(ctx.get("cargo_cap", 0))
+			var load := mini(cargo_demand, maxi(free, 0))
+			if load > 0:
+				train["cargo"] = int(train.get("cargo", 0)) + load
+				cargo_demand -= load
+				result["loaded"] = load
+
+	if Places.takes_passengers(kind):
 		var onboard: Dictionary = train.get("pax", {})
 		var here := int(onboard.get(id, 0))
 		if here > 0:

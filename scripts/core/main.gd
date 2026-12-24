@@ -13,6 +13,7 @@ const MISSIONS_PATH := "res://data/missions.json"
 const TASKS_PATH := "res://data/tasks.json"
 const RAIL_PATH := "res://data/railway.json"
 const CAMPAIGN_PATH := "res://data/campaign.json"
+const NETWORK_PATH := "res://data/network.json"
 
 ## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
 ## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
@@ -42,6 +43,8 @@ var missions_json: Dictionary = {}
 var tasks_json: Dictionary = {}
 var rail_json: Dictionary = {}
 var campaign_json: Dictionary = {}
+var network_json: Dictionary = {}
+var net: RailNetwork
 var campaign: Campaign
 var _map_overlay: MapOverlay
 var _map_open := false
@@ -80,20 +83,22 @@ var _showroom := Node3D.new()
 var _show_pivot := Node3D.new()
 var _show_model: Node3D = null
 
-# Rail network state: loop vs spur vs parked at the yard.
-var _mode := "loop"
-var _spur_curve: LineCurve = null
-var _spur_len := 0.0
+# Rail network state: which route we are on, the interchange, the turntable.
+var _mode := "run"              # "run" | "parked" at the terminus buffers
+var _route_id := "main"
 var _junction_s := 0.0
 var _junction_pos := Vector3.ZERO
 var _switch_aligned := false   # points default to the main line
 var _junction_latched := false
 var _prev_ahead := 1.0
-var _park_t := 0.0
 var _crossing_s := 0.0
-var _signals: Array = []       # [{node: RailSignal, s: float}]
+var _signals: Array = []       # [{node, s, route}]
 var _cross_lamps: Array = []
 var _lever: Node3D = null
+var _tt_pivot: Node3D = null
+var _tt_base_yaw := 0.0
+var _tt_rot := 0.0
+var _tt_target_rot := 0.0
 var _blink_t := 0.0
 var _points_toast_done := false
 var _yard_counted := false
@@ -125,8 +130,14 @@ func _load_data() -> void:
 	tasks_json = _load_json(TASKS_PATH, {})
 	rail_json = _load_json(RAIL_PATH, {})
 	campaign_json = _load_json(CAMPAIGN_PATH, {"missions": []})
+	network_json = _load_json(NETWORK_PATH, {})
+	net = RailNetwork.build(network_json)
 	var pts: Array = line_json.get("curve", {}).get("points", [])
 	curve = LineCurve.build(pts, bool(line_json.get("curve", {}).get("closed", true)), 0.5)
+	# The shipped network supersedes the legacy single curve when present.
+	var main_route: RailNetwork.Route = net.route("main")
+	if main_route != null:
+		curve = main_route.curve
 
 
 func _load_json(path: String, fallback: Dictionary) -> Dictionary:
@@ -182,35 +193,52 @@ func _build_environment() -> void:
 
 
 func _build_track_and_stations() -> void:
-	var track := TrackBuilder.new()
-	track.name = "Track"
-	add_child(track)
-	track.build(curve)
+	# One track ribbon set per route in the network.
+	var ri := 0
+	for rid in net.routes:
+		var r: RailNetwork.Route = net.routes[rid]
+		var track := TrackBuilder.new()
+		track.name = "Track_%s" % rid
+		add_child(track)
+		track.build(r.curve)
+		ri += 1
 	director.loop_length = curve.length
 
 	var seed_base := int(line_json.get("scatter", {}).get("seed", 7))
-	var defs: Array = line_json.get("stations", [])
-	for i in range(defs.size()):
-		var st := Station.new()
-		st.name = "Station_%d" % i
-		st.setup(defs[i], curve, i, seed_base)
-		add_child(st)
-		var fr := curve.frame_at(st.logic.s_stop)
-		var meta := {
-			"id": st.logic.id,
-			"name": st.logic.station_name,
-			"kind": st.logic.kind,
-			"s_stop": st.logic.s_stop,
-			"side": int(defs[i].get("side", 1)),
-			"pos": fr["pos"],
-			"right": fr["right"],
-			"zone": st.logic.zone_half,
-		}
-		_stations.append({"logic": st.logic, "node": st, "meta": meta})
-		_station_by_id[st.logic.id] = st.logic
-		_station_side[st.logic.id] = int(defs[i].get("side", 1))
+	var idx := 0
+	for rid in net.routes:
+		var r: RailNetwork.Route = net.routes[rid]
+		for sd in r.stops:
+			var def := {
+				"id": sd.id,
+				"name": sd.name,
+				"t": float(sd.s_stop) / maxf(r.curve.length, 1.0),
+				"side": int(sd.side),
+				"kind": String(sd.kind),
+			}
+			var st := Station.new()
+			st.name = "Station_%d" % idx
+			st.setup(def, r.curve, idx, seed_base)
+			add_child(st)
+			var fr := r.curve.frame_at(st.logic.s_stop)
+			var meta := {
+				"id": st.logic.id,
+				"name": st.logic.station_name,
+				"kind": st.logic.kind,
+				"s_stop": st.logic.s_stop,
+				"side": int(sd.side),
+				"pos": fr["pos"],
+				"right": fr["right"],
+				"zone": st.logic.zone_half,
+				"route": String(rid),
+				"curve": r.curve,
+			}
+			_stations.append({"logic": st.logic, "node": st, "meta": meta})
+			_station_by_id[st.logic.id] = st.logic
+			_station_side[st.logic.id] = int(sd.side)
+			idx += 1
 
-	# Boarding picks a destination from every stop on the line.
+	# Boarding picks a destination from every reachable stop on the network.
 	var all_ids: Array = []
 	for st in _stations:
 		all_ids.append(st.logic.id)
@@ -228,15 +256,16 @@ func _build_scenery() -> void:
 	for b in line_json.get("buildings", []):
 		var model_name := String(b.get("model", ""))
 		var path := ModelUtil.resolve_model(model_name)
-		var st_meta: StationLogic = _station_by_id.get(String(b.get("station", "")))
-		if st_meta == null or not ResourceLoader.exists(path):
+		var st_meta := _station_meta_by_id(String(b.get("station", "")))
+		if st_meta.is_empty() or not ResourceLoader.exists(path):
 			continue
 		var packed: PackedScene = load(path)
 		if packed == null:
 			continue
 		var inst := packed.instantiate() as Node3D
 		ModelUtil.fit_and_place(inst, float(BUILDING_FIT.get(model_name, 6.0)), float(b.get("rot_offset", 0.0)))
-		var fr := curve.frame_at(float(st_meta.s_stop) + float(b.get("along", 0.0)))
+		var b_curve: LineCurve = st_meta.get("curve", curve)
+		var fr := b_curve.frame_at(float(st_meta.s_stop) + float(b.get("along", 0.0)))
 		var side := float(b.get("side", _station_side.get(String(b.get("station", "")), 1)))
 		var pos: Vector3 = (fr["pos"] as Vector3) + (fr["right"] as Vector3) * side * float(b.get("back", 10.0))
 		inst.position += pos
@@ -262,7 +291,8 @@ func _build_scenery() -> void:
 			continue
 		var inst2 := packed2.instantiate() as Node3D
 		ModelUtil.fit_and_place(inst2, 1.7, 0.0, 1)
-		var fr2 := curve.frame_at(float(st_meta2.s_stop) + float(n.get("along", 0.0)))
+		var n_curve: LineCurve = st_meta2.get("curve", curve)
+		var fr2 := n_curve.frame_at(float(st_meta2.s_stop) + float(n.get("along", 0.0)))
 		var side2 := float(_station_side.get(String(n.get("station", "")), 1))
 		var p2: Vector3 = (fr2["pos"] as Vector3) + (fr2["right"] as Vector3) * side2 * float(n.get("lateral", 3.2))
 		inst2.position += p2
@@ -287,7 +317,8 @@ func _build_scenery() -> void:
 		var ex_meta := _station_meta_by_id(String(e.get("station", "")))
 		if ex_meta.is_empty():
 			continue
-		var ex_fr := curve.frame_at(float(ex_meta.s_stop) + float(e.get("along", 0.0)))
+		var ex_curve: LineCurve = ex_meta.get("curve", curve)
+		var ex_fr := ex_curve.frame_at(float(ex_meta.s_stop) + float(e.get("along", 0.0)))
 		var ex_pos: Vector3 = ex_fr["pos"]
 		if not bool(e.get("over_track", false)):
 			ex_pos += (ex_fr["right"] as Vector3) * float(e.get("side", 1)) * float(e.get("back", 10.0))
@@ -295,8 +326,15 @@ func _build_scenery() -> void:
 		ex_inst.position += ex_pos
 		add_child(ex_inst)
 
-	# Scattered nature + lamps.
-	var placements := WorldScatter.generate(curve, line_json.get("scatter", {}), keep_out)
+	# Scattered nature + lamps along every route.
+	var placements: Array = []
+	var scatter_cfg: Dictionary = line_json.get("scatter", {})
+	var si := 0
+	for rid in net.routes:
+		var sc: Dictionary = scatter_cfg.duplicate()
+		sc["seed"] = int(scatter_cfg.get("seed", 7)) + si * 1000
+		placements.append_array(WorldScatter.generate(net.route(String(rid)).curve, sc, keep_out))
+		si += 1
 	for p in placements:
 		var kind := String(p.get("kind", ""))
 		if not PROP_KINDS.has(kind):
@@ -327,42 +365,50 @@ func _station_meta_by_id(id: String) -> Dictionary:
 	return {}
 
 
-## ---- rail network: points, spur, signals, yard ---------------------------
+## ---- rail network: interchange, turntable, signals ------------------------
 
 func _build_rail() -> void:
-	var anchor := _vec3(rail_json.get("junction_at", [40.0, 0.0, 86.0]))
-	_junction_s = curve.nearest_s(anchor)
-	_junction_pos = curve.point_at(_junction_s)
-	var tan := curve.tangent_at(_junction_s)
-	var pts: Array = [_junction_pos]
-	# Ease into the spur along the loop tangent so the join reads smoothly.
-	pts.append(_junction_pos + tan * 12.0)
-	for p in rail_json.get("spur_points", []):
-		pts.append(_vec3(p))
-	_spur_curve = LineCurve.build(pts, false, 0.5)
-	_spur_len = _spur_curve.length
+	# The interchange comes from the network's declared link.
+	if not net.links.is_empty():
+		var lk: RailNetwork.Link = net.links[0]
+		_junction_s = lk.from_s
+		_junction_pos = lk.pos
+	else:
+		var anchor := _vec3(rail_json.get("junction_at", [40.0, 0.0, 86.0]))
+		_junction_s = curve.nearest_s(anchor)
+		_junction_pos = curve.point_at(_junction_s)
 
-	_build_yard_terminus()
+	_build_terminus_and_turntable()
 	_build_crossing_dressing()
 	_build_points_lever()
 
+	# One signal guards the approach to every stop, on every route.
 	var off_st := float(rail_json.get("signal_station_offset", 12.0))
-	for st in _stations:
-		_add_signal("st_%s" % st.meta.id, fposmod(float(st.meta.s_stop) - off_st, curve.length), String(st.meta.name))
-	_add_signal("points", fposmod(_junction_s - float(rail_json.get("signal_junction_offset", 10.0)), curve.length), "the points")
+	for rid in net.routes:
+		var r: RailNetwork.Route = net.routes[rid]
+		for sd in r.stops:
+			var sig_s := float(sd.s_stop) - off_st
+			sig_s = fposmod(sig_s, r.curve.length) if r.curve.closed else maxf(sig_s, 2.0)
+			_add_signal("st_%s_%s" % [rid, sd.id], sig_s, String(sd.name), String(rid))
+	# Plus the interchange itself and the level crossing on the main line.
+	_add_signal("points", fposmod(_junction_s - float(rail_json.get("signal_junction_offset", 10.0)), curve.length), "the points", "main")
 	_crossing_s = curve.nearest_s(_vec3(rail_json.get("crossing_at", [-8.0, 0.0, -96.0])))
-	_add_signal("crossing", _crossing_s, "the crossing")
+	_add_signal("crossing", _crossing_s, "the crossing", "main")
 
 
-func _add_signal(sig_id: String, s: float, display_name: String) -> void:
-	var fr := curve.frame_at(s)
+func _add_signal(sig_id: String, s: float, display_name: String, route_id: String) -> void:
+	var c: LineCurve = curve
+	var r: RailNetwork.Route = net.route(route_id)
+	if r != null:
+		c = r.curve
+	var fr := c.frame_at(s)
 	var node := RailSignal.new()
 	node.name = "Signal_%s" % sig_id
 	add_child(node)
 	var pos: Vector3 = (fr["pos"] as Vector3) + (fr["right"] as Vector3) * 2.2
 	node.setup(sig_id, pos, fr["tangent"], display_name)
 	node.violated.connect(_on_signal_violated)
-	_signals.append({"node": node, "s": s})
+	_signals.append({"node": node, "s": s, "route": route_id})
 
 
 func _on_signal_violated(points: int) -> void:
@@ -372,11 +418,16 @@ func _on_signal_violated(points: int) -> void:
 	hud.toast("Ran a red signal! -%d pts" % points, Color(1.0, 0.55, 0.5))
 
 
-func _build_yard_terminus() -> void:
-	var fr := _spur_curve.frame_at(_spur_len - 1.0)
+## The Minehead terminus: buffers, platform, shed, THE YARD sign — plus a
+## working turntable on a pivot the train can be spun around on.
+func _build_terminus_and_turntable() -> void:
+	var r: RailNetwork.Route = net.route("north")
+	if r == null:
+		return
+	var fr := r.curve.frame_at(r.curve.length - 1.0)
 	var right: Vector3 = (fr["right"] as Vector3)
 	var base: Vector3 = fr["pos"]
-	# Buffers beam across the rails.
+	# Buffers beam across the rails just past the turntable.
 	var beam := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(3.0, 0.5, 0.4)
@@ -427,6 +478,41 @@ func _build_yard_terminus() -> void:
 	label.modulate = Color(1.0, 0.85, 0.4)
 	label.position = base + side + Vector3.UP * 2.6
 	add_child(label)
+
+	# Turntable: sunken pit disc, rim ring, and a rotating bridge on a pivot.
+	var tt_pos: Vector3 = r.curve.point_at(r.turntable_s)
+	var tt_fr := r.curve.frame_at(r.turntable_s)
+	var pit := MeshInstance3D.new()
+	var km := CylinderMesh.new()
+	km.top_radius = 2.6
+	km.bottom_radius = 2.6
+	km.height = 0.1
+	pit.mesh = km
+	pit.position = tt_pos + Vector3.UP * 0.03
+	pit.material_override = _flat_col(Color(0.16, 0.16, 0.18), 0.9)
+	add_child(pit)
+	var rim := MeshInstance3D.new()
+	var rmesh := CylinderMesh.new()
+	rmesh.top_radius = 3.0
+	rmesh.bottom_radius = 3.0
+	rmesh.height = 0.08
+	rim.mesh = rmesh
+	rim.position = tt_pos + Vector3.UP * 0.02
+	rim.material_override = _flat_col(Color(0.5, 0.48, 0.44), 0.9)
+	add_child(rim)
+	_tt_pivot = Node3D.new()
+	_tt_pivot.name = "TurntablePivot"
+	_tt_pivot.position = tt_pos + Vector3.UP * 0.12
+	add_child(_tt_pivot)
+	# Yaw so the bridge lies along the track tangent at the pit.
+	_tt_base_yaw = atan2(-(tt_fr["tangent"] as Vector3).x, -(tt_fr["tangent"] as Vector3).z)
+	_tt_pivot.rotation.y = _tt_base_yaw
+	var bridge := MeshInstance3D.new()
+	var gm := BoxMesh.new()
+	gm.size = Vector3(1.7, 0.14, 5.4)
+	bridge.mesh = gm
+	bridge.material_override = _flat_col(Color(0.36, 0.3, 0.22), 0.85)
+	_tt_pivot.add_child(bridge)
 
 
 func _build_crossing_dressing() -> void:
@@ -511,67 +597,126 @@ const PR_HALF_PI := PI / 2.0
 
 func _tick_rail(dt: float) -> void:
 	_blink_t += dt
+	# The turntable bridge eases towards whichever way it was last spun.
+	if _tt_pivot != null:
+		_tt_rot = lerpf(_tt_rot, _tt_target_rot, 1.0 - exp(-3.0 * dt))
+		_tt_pivot.rotation.y = _tt_base_yaw + _tt_rot
 	match _mode:
-		"loop":
-			var ahead := LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length)
-			if ahead > 20.0 or ahead < -20.0:
-				_junction_latched = false
-			elif not _junction_latched and ahead <= 0.0 and _prev_ahead > 0.0:
-				_junction_latched = true
-				var decision := RailLogic.turnout_decision(_switch_aligned, train.sim.v, float(rail_json.get("max_spur_speed", 4.0)))
-				if decision == "divert":
-					_mode = "spur"
-					train.curve = _spur_curve
-					train.sim.loop_length = _spur_curve.length
-					train.sim.s = 0.0
-					hud.toast("Points taken — heading for The Yard!", Color(0.8, 1.0, 0.8))
-					audio.play("chime")
-			_prev_ahead = ahead
-			_tick_signals()
-			if _lever != null:
-				var target := 0.5 if _switch_aligned else -0.5
-				_lever.rotation.z = lerpf(_lever.rotation.z, target, 1.0 - exp(-8.0 * dt))
-		"spur":
-			if train.sim.s >= _spur_len - 2.5 and train.sim.v < 0.25:
-				_mode = "yard"
-				_park_t = 0.0
-				hud.toast("Parked at the buffers. Whistle to shunt out!", Color(1.0, 0.95, 0.6))
-		"yard":
-			_park_t += dt
-			if campaign.current_goal() == Campaign.YARD_GOAL and not _yard_counted:
-				_yard_counted = true
-				if campaign.arrive(Campaign.YARD_GOAL):
-					scoring.add_contract_points(25)
-					audio.play("chime")
-					hud.toast("Mission complete! The Yard job done.", Color(1.0, 0.9, 0.4))
-					if not campaign.done():
-						_show_briefing()
-					else:
-						hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))
-	# Crossing lamps flash while a train is near.
-	var cahead := absf(LineCurve.wrapped_delta(train.sim.s, _crossing_s, curve.length)) if _mode == "loop" else INF
+		"run":
+			_tick_run(dt)
+		"parked":
+			pass  # a parked train waits for the whistle to spin the turntable
+	# Crossing lamps flash while a train is near (main line only).
+	var cahead := INF
+	if _route_id == "main":
+		cahead = absf(LineCurve.wrapped_delta(train.sim.s, _crossing_s, curve.length))
 	var flash := cahead < 45.0 and sin(_blink_t * 7.0) > 0.0
 	for lamp in _cross_lamps:
 		(lamp as MeshInstance3D).visible = flash
 
 
+## Junction crossings and the turntable, per route.
+func _tick_run(dt: float) -> void:
+	if _route_id == "main":
+		var ahead := LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length)
+		if ahead > 20.0 or ahead < -20.0:
+			_junction_latched = false
+		elif not _junction_latched and ahead <= 0.0 and _prev_ahead > 0.0:
+			_junction_latched = true
+			var decision := RailLogic.turnout_decision(_switch_aligned, train.sim.v, float(rail_json.get("max_spur_speed", 4.0)))
+			if decision == "divert":
+				var to_s := 0.0
+				if not net.links.is_empty():
+					to_s = (net.links[0] as RailNetwork.Link).to_s
+				_enter_route("north", to_s, 1)
+				hud.toast("Points taken — onto the Minehead branch!", Color(0.8, 1.0, 0.8))
+				audio.play("chime")
+		_prev_ahead = ahead
+		if _lever != null:
+			var target := 0.5 if _switch_aligned else -0.5
+			_lever.rotation.z = lerpf(_lever.rotation.z, target, 1.0 - exp(-8.0 * dt))
+	else:
+		var r: RailNetwork.Route = net.route(_route_id)
+		if r == null:
+			return
+		if train.sim.dir < 0 and train.sim.s <= 3.0:
+			# Branch foot: the interchange merges back onto the circuit.
+			_enter_route("main", fposmod(_junction_s + 1.0, curve.length), 1)
+			_junction_latched = true
+			hud.toast("Junction joined — back on the main line!", Color(0.8, 1.0, 0.8))
+			audio.play("chime")
+		elif train.sim.dir > 0 and train.sim.s >= r.turntable_s:
+			if train.sim.v < 0.25:
+				_park_at_terminus()
+			else:
+				train.sim.s = r.turntable_s
+				train.sim.v = 0.0
+				hud.toast("Ease on! Slow down for the turntable.", Color(1.0, 0.8, 0.5))
+				audio.play("sad")
+	_tick_signals()
+
+
+## Swap the train onto another route at a continuous world position.
+func _enter_route(rid: String, s: float, new_dir: int) -> void:
+	var r: RailNetwork.Route = net.route(rid)
+	if r == null:
+		return
+	_route_id = rid
+	train.curve = r.curve
+	train.sim.loop_length = r.curve.length
+	train.sim.closed = r.curve.closed
+	train.sim.dir = new_dir
+	train.sim.s = s
+	director.loop_length = r.curve.length
+	print("[rail] route=%s s=%.1f dir=%d" % [rid, s, new_dir])
+
+
+func _park_at_terminus() -> void:
+	_mode = "parked"
+	train.sim.v = 0.0
+	var r: RailNetwork.Route = net.route(_route_id)
+	if r != null:
+		train.sim.s = r.turntable_s
+	hud.toast("Parked at Minehead — whistle to spin the turntable!", Color(1.0, 0.95, 0.6))
+	if campaign.current_goal() == Campaign.YARD_GOAL and not _yard_counted:
+		_yard_counted = true
+		if campaign.arrive(Campaign.YARD_GOAL):
+			scoring.add_contract_points(25)
+			audio.play("chime")
+			hud.toast("Mission complete! The Yard job done.", Color(1.0, 0.9, 0.4))
+			if not campaign.done():
+				_show_briefing()
+			else:
+				hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))
+
+
+func _turntable_depart() -> void:
+	_mode = "run"
+	train.sim.dir = -1
+	# Spin the bridge half a turn each visit — it never looks the same twice.
+	_tt_target_rot = 0.0 if absf(_tt_target_rot - PI) < 0.1 else PI
+	_junction_latched = false
+	_yard_counted = false
+	hud.toast("The turntable spins you round — running back down the branch!", Color(0.8, 1.0, 0.8))
+	audio.play("chime")
+
+
 func _tick_signals() -> void:
 	for sg in _signals:
-		var ahead := LineCurve.wrapped_delta(train.sim.s, float(sg.s), curve.length)
+		if String(sg.route) != _route_id:
+			continue
 		var node: RailSignal = sg.node
-		node.tick(ahead, train.sim.v)
+		node.tick(_ahead_to(float(sg.s)), train.sim.v)
 
 
-func _shunt_back() -> void:
-	_mode = "loop"
-	train.curve = curve
-	train.sim.loop_length = curve.length
-	train.sim.s = fposmod(_junction_s + 1.0, curve.length)
-	train.sim.v = 0.0
-	_junction_latched = true
-	_yard_counted = false
-	hud.toast("Shunted back onto the main line!", Color(0.8, 1.0, 0.8))
-	audio.play("chime")
+## Signed distance from the train to a point along its current route,
+## measured positive in the direction of travel.
+func _ahead_to(target_s: float) -> float:
+	var c: LineCurve = train.curve
+	var d := target_s - train.sim.s
+	if c.closed and c.length > 1e-6:
+		d = LineCurve.wrapped_delta(train.sim.s, target_s, c.length)
+	return d * float(train.sim.dir)
 
 
 
@@ -586,6 +731,8 @@ func _build_economy_and_train() -> void:
 	train.name = "Train"
 	add_child(train)
 	train.curve = curve
+	train.sim.closed = bool(curve.closed)
+	train.sim.dir = 1
 	_rebuild_consist()
 	var first: Dictionary = _stations[0].meta if !_stations.is_empty() else {}
 	if not first.is_empty():
@@ -713,7 +860,7 @@ func _process(delta: float) -> void:
 	var override: Dictionary = {}
 	if _fly_t >= 0.0:
 		override = _flyover_override(d)
-	elif not _intro_active and _mode == "loop":
+	elif not _intro_active and _mode == "run":
 		var head := train.head()
 		var fwd := -head.global_basis.z
 		fwd.y = 0.0
@@ -746,7 +893,8 @@ func _process(delta: float) -> void:
 func _director_stations() -> Array:
 	var out: Array = []
 	for st in _stations:
-		out.append(st.meta)
+		if String(st.meta.route) == _route_id:
+			out.append(st.meta)
 	return out
 
 
@@ -767,16 +915,21 @@ func _flyover_override(d: float) -> Dictionary:
 
 
 func _tick_stations(dt: float) -> void:
-	var live := _mode == "loop"
+	var live := _mode == "run"
 	var ctx := {
 		"fares": econ_json.get("fares", {}),
 		"pax_cap": train.pax_cap,
 		"cargo_cap": train.cargo_cap,
 		"rng": _rng,
-		"loop_length": curve.length,
+		"loop_length": train.curve.length,
+		"closed": bool(train.sim.closed),
+		"cargo_sources": net.cargo_sources,
+		"cargo_sinks": net.cargo_sinks,
 	}
 	var stopped: StationLogic = null
 	for st in _stations:
+		if String(st.meta.route) != _route_id:
+			continue
 		var ev: Variant = st.logic.tick(train.sim.s, train.sim.v, dt, train.state, ctx) if live else null
 		var queue_count: int = int(st.logic.waiting_pax) if Places.takes_passengers(String(st.logic.kind)) else 0
 		st.node.sync_queue(queue_count)
@@ -784,7 +937,7 @@ func _tick_stations(dt: float) -> void:
 			_handle_station_event(ev)
 		if not live:
 			continue
-		var dl := absf(LineCurve.wrapped_delta(train.sim.s, st.logic.s_stop, curve.length))
+		var dl := absf(_ahead_to(float(st.logic.s_stop)))
 		if dl <= st.logic.zone_half and train.sim.v <= st.logic.stop_speed:
 			stopped = st.logic
 	_apply_task(stopped)
@@ -817,17 +970,16 @@ var _task_coins := 0
 
 
 func _compute_task_desc(stopped: StationLogic) -> Dictionary:
-	if _mode == "yard":
+	if _mode == "parked":
 		return {"kind": "yardservices", "label": "OPEN THE YARD"}
-	if _mode == "spur":
-		return {}
-	if _mode == "loop":
-		var jahead := absf(LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length))
-		if jahead < float(rail_json.get("points_zone", 30.0)):
-			if not _points_toast_done:
-				_points_toast_done = true
-				hud.toast("Points ahead! SET YARD, then slow down to take it.", Color(1.0, 0.95, 0.6))
-			return {"kind": "points", "label": "POINTS → %s" % ("YARD" if not _switch_aligned else "MAIN")}
+	if _mode == "run":
+		if _route_id == "main":
+			var jahead := absf(LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length))
+			if jahead < float(rail_json.get("points_zone", 30.0)):
+				if not _points_toast_done:
+					_points_toast_done = true
+					hud.toast("Points ahead! Pick your road, then ease off to take them.", Color(1.0, 0.95, 0.6))
+				return {"kind": "points", "label": "POINTS → %s" % ("MINEHEAD" if _switch_aligned else "MAIN")}
 		if stopped != null and not stopped.task_done:
 			var cfg: Dictionary = tasks_json.get(String(stopped.kind), {})
 			if not cfg.is_empty():
@@ -849,7 +1001,7 @@ func _on_task_pressed() -> void:
 		"points":
 			_switch_aligned = not _switch_aligned
 			audio.play("tap")
-			hud.toast("Points set to %s." % ["THE YARD" if _switch_aligned else "THE MAIN"], Color(0.8, 0.9, 1.0))
+			hud.toast("Points set to %s." % ["MINEHEAD BRANCH" if _switch_aligned else "THE MAIN"], Color(0.8, 0.9, 1.0))
 		"yardservices":
 			hud.toggle_shop()
 		_:
@@ -932,19 +1084,18 @@ func _update_hud() -> void:
 		onboard += int(train.state.pax[k])
 	var next_name := "—"
 	var next_dist := 0
-	if _mode == "loop":
+	if _mode == "run":
 		var best := INF
 		for st in _stations:
-			var dl := LineCurve.wrapped_delta(train.sim.s, float(st.meta.s_stop), curve.length)
+			if String(st.meta.route) != _route_id:
+				continue
+			var dl := _ahead_to(float(st.meta.s_stop))
 			if dl > 0.5 and dl < best:
 				best = dl
 				next_name = String(st.meta.name)
 				next_dist = int(round(dl))
-	elif _mode == "spur":
-		next_name = "The Yard"
-		next_dist = int(round(maxf(_spur_len - train.sim.s, 0.0)))
 	else:
-		next_name = "The Yard"
+		next_name = "Minehead Terminus"
 		next_dist = 0
 	hud.update({
 		"coins": economy.coins,
@@ -988,18 +1139,22 @@ func _on_contract_chosen(index: int) -> void:
 
 
 func _on_whistle() -> void:
-	if _mode == "yard":
-		_shunt_back()
+	if _mode == "parked":
+		_turntable_depart()
 		return
 	train.play_whistle()
 	audio.whistle(train.power)
-	# A whistle clears any red signal within earshot.
+	# A whistle clears any red signal within earshot on the current route.
 	for sg in _signals:
-		if absf(LineCurve.wrapped_delta(train.sim.s, float(sg.s), curve.length)) <= 60.0:
+		if String(sg.route) != _route_id:
+			continue
+		if absf(_ahead_to(float(sg.s))) <= 60.0:
 			(sg.node as RailSignal).whistle_cleared()
 	# A salute from a stopped platform earns a wave back.
 	for st in _stations:
-		var dl := absf(LineCurve.wrapped_delta(train.sim.s, float(st.meta.s_stop), curve.length))
+		if String(st.meta.route) != _route_id:
+			continue
+		var dl := absf(_ahead_to(float(st.meta.s_stop)))
 		if dl <= st.logic.zone_half and train.sim.v <= st.logic.stop_speed and not st.logic.saluted:
 			st.logic.saluted = true
 			economy.add_coins(2)
@@ -1069,31 +1224,44 @@ func _start_game() -> void:
 	_show_briefing()
 
 
-## Mission briefing map: network schematic with the current goal marked.
+## Mission briefing map: the whole network schematic with the goal marked.
 func _show_briefing() -> void:
 	_map_open = true
 	hud.set_play_ui(false)
 	var goal := campaign.current_goal()
+	var polylines: Array = []
+	for rid in net.routes:
+		var r: RailNetwork.Route = net.routes[rid]
+		polylines.append({"pts": r.curve.pts, "closed": r.curve.closed, "width": 7.0 if String(rid) == "main" else 5.0})
 	var markers: Array = []
 	for st in _stations:
 		markers.append({
-			"pos": curve.point_at(float(st.meta.s_stop)),
+			"pos": st.meta.pos,
 			"kind": "station",
 			"color": _kind_color(String(st.meta.kind)),
 			"label": String(st.meta.name),
 			"goal": String(st.meta.id) == goal,
 		})
 	for sg in _signals:
-		markers.append({"pos": curve.point_at(float(sg.s)), "kind": "signal"})
+		var src: RailNetwork.Route = net.route(String(sg.route))
+		if src != null:
+			markers.append({"pos": src.curve.point_at(float(sg.s)), "kind": "signal"})
 	markers.append({"pos": curve.point_at(_crossing_s), "kind": "crossing", "label": "crossing"})
-	markers.append({"pos": curve.point_at(_junction_s), "kind": "points", "label": "points"})
-	markers.append({
-		"pos": _spur_curve.point_at(maxf(_spur_len - 1.0, 0.0)),
-		"kind": "yard",
-		"label": "THE YARD",
-		"goal": goal == Campaign.YARD_GOAL,
-	})
-	_map_overlay.build(curve.pts, _spur_curve.pts, markers)
+	markers.append({"pos": _junction_pos, "kind": "points", "label": "interchange"})
+	var north: RailNetwork.Route = net.route("north")
+	if north != null:
+		markers.append({
+			"pos": north.curve.point_at(north.turntable_s),
+			"kind": "turntable",
+			"label": "turntable",
+		})
+		markers.append({
+			"pos": north.curve.point_at(maxf(north.curve.length - 1.0, 0.0)),
+			"kind": "yard",
+			"label": "THE YARD",
+			"goal": goal == Campaign.YARD_GOAL,
+		})
+	_map_overlay.build(polylines, markers)
 	_map_overlay.show_briefing(campaign.mission_number(), campaign.total(), campaign.current_brief())
 
 
@@ -1121,7 +1289,7 @@ static func _kind_color(kind: String) -> Color:
 	return Color.WHITE
 
 
-## Debug helper: MINITRAINS_DEV=junction|spur|yard pre-places the train so
+## Debug helper: MINITRAINS_DEV=junction|north|yard pre-places the train so
 ## visual checks of the rail system don't need minute-long drives.
 func _apply_dev_placement() -> void:
 	if not OS.has_environment("MINITRAINS_DEV"):
@@ -1130,15 +1298,26 @@ func _apply_dev_placement() -> void:
 		"junction":
 			train.sim.s = fposmod(_junction_s - 12.0, curve.length)
 			train.sim.v = 3.5
-		"spur", "yard":
-			_mode = "spur"
-			train.curve = _spur_curve
-			train.sim.loop_length = _spur_curve.length
-			train.sim.s = 0.0
-			train.sim.v = 8.0 if OS.get_environment("MINITRAINS_DEV") == "spur" else 0.0
-			if OS.get_environment("MINITRAINS_DEV") == "yard":
-				train.sim.s = maxf(_spur_len - 2.6, 0.0)
-				_mode = "yard"
+		"divert":
+			_switch_aligned = true
+			train.sim.s = fposmod(_junction_s - 10.0, curve.length)
+			train.sim.v = 5.0
+		"north":
+			var r: RailNetwork.Route = net.route("north")
+			if r != null:
+				_enter_route("north", r.curve.length * 0.4, 1)
+				train.sim.v = 8.0
+		"yard":
+			var ry: RailNetwork.Route = net.route("north")
+			if ry != null:
+				_enter_route("north", ry.turntable_s, 1)
+				train.sim.v = 0.0
+				_mode = "parked"
+		"rejoin":
+			var rj: RailNetwork.Route = net.route("north")
+			if rj != null:
+				_enter_route("north", 6.0, -1)
+				train.sim.v = 3.0
 
 
 func _rebuild_consist() -> void:

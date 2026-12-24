@@ -18,21 +18,20 @@ func _ready() -> void:
 const MAP_W := 1080.0
 const MAP_H := 640.0
 const MARGIN := 70.0
-const LOOP_STEP := 8
 
 var _dim: ColorRect
 var _map: Control
 var _begin_btn: Button
-var _loop_2d: PackedVector2Array = PackedVector2Array()
-var _spur_2d: PackedVector2Array = PackedVector2Array()
+var _lines_2d: Array = []       # [{pts: PackedVector2Array, closed: bool, width: float}]
 var _marks_2d: Array = []     # [{p: Vector2, kind: String, color: Color, label: String}]
 var _goal_2d := Vector2.INF
 var _text_labels: Array = []
 var _t := 0.0
 
 
-## markers: [{pos: Vector3, kind: String, color: Color, label: String, goal: bool}]
-func build(loop_samples: Array, spur_samples: Array, markers: Array) -> void:
+## polylines: [{pts: Array[Vector3], closed: bool, width: float}] — one per
+## route. markers: [{pos: Vector3, kind: String, color: Color, label: String, goal: bool}]
+func build(polylines: Array, markers: Array) -> void:
 	layer = 30
 	_dim = ColorRect.new()
 	_dim.color = Color(0.03, 0.04, 0.06, 0.78)
@@ -45,25 +44,26 @@ func build(loop_samples: Array, spur_samples: Array, markers: Array) -> void:
 	_place_centred(_map, 0.42)
 	_map.draw.connect(_on_draw)
 
-	var all_pts: Array = []
-	all_pts.append_array(loop_samples)
-	all_pts.append_array(spur_samples)
 	var mn := Vector2(INF, INF)
 	var mx := Vector2(-INF, -INF)
-	for p in all_pts:
-		var v := Vector2(float(p.x), float(p.z))
-		mn = mn.min(v)
-		mx = mx.max(v)
+	for pl in polylines:
+		for p in pl.pts:
+			var v := Vector2(float(p.x), float(p.z))
+			mn = mn.min(v)
+			mx = mx.max(v)
 	var span := Vector2(maxf(mx.x - mn.x, 1.0), maxf(mx.y - mn.y, 1.0))
 	var sc := minf((MAP_W - MARGIN * 2.0) / span.x, (MAP_H - MARGIN * 2.0) / span.y)
 	var centre := (mn + mx) * 0.5
 
-	for i in range(0, loop_samples.size(), LOOP_STEP):
-		_loop_2d.append(_project(loop_samples[i], mn, centre, sc))
-	if _loop_2d.size() > 0:
-		_loop_2d.append(_loop_2d[0])
-	for sp in spur_samples:
-		_spur_2d.append(_project(sp, mn, centre, sc))
+	for pl in polylines:
+		var pts2d := PackedVector2Array()
+		var src: Array = pl.pts
+		var stride := 8 if src.size() > 200 else 1
+		for i in range(0, src.size(), stride):
+			pts2d.append(_project(src[i], mn, centre, sc))
+		if bool(pl.closed) and pts2d.size() > 1:
+			pts2d.append(pts2d[0])
+		_lines_2d.append({"pts": pts2d, "closed": bool(pl.closed), "width": float(pl.get("width", 5.0))})
 
 	for m in markers:
 		var p2 := _project(m.pos, mn, centre, sc)
@@ -151,10 +151,10 @@ func _place_centred(c: Control, anchor_y: float) -> void:
 
 
 func _on_draw() -> void:
-	if _loop_2d.size() > 2:
-		_map.draw_polyline(_loop_2d, Color(0.33, 0.29, 0.25), 7.0, true)
-	if _spur_2d.size() > 1:
-		_map.draw_polyline(_spur_2d, Color(0.33, 0.29, 0.25), 5.0, false)
+	for l in _lines_2d:
+		var pts: PackedVector2Array = l.pts
+		if pts.size() > 1:
+			_map.draw_polyline(pts, Color(0.33, 0.29, 0.25), float(l.width), bool(l.closed))
 	for m in _marks_2d:
 		var p: Vector2 = m.p
 		match String(m.kind):
@@ -167,6 +167,11 @@ func _on_draw() -> void:
 				_map.draw_line(p - Vector2(8, -8), p + Vector2(8, -8), Color(0.95, 0.75, 0.2), 3.0)
 			"points":
 				_map.draw_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 5), p + Vector2(-8, 5)]), PackedColorArray([Color(0.95, 0.7, 0.2)]))
+			"turntable":
+				_map.draw_circle(p, 10.0, Color(0.55, 0.6, 0.65))
+				_map.draw_circle(p, 7.0, Color(0.1, 0.12, 0.16))
+				_map.draw_line(p - Vector2(7, 0), p + Vector2(7, 0), Color(0.55, 0.6, 0.65), 2.0)
+				_map.draw_line(p - Vector2(0, 7), p + Vector2(0, 7), Color(0.55, 0.6, 0.65), 2.0)
 			"yard":
 				_map.draw_rect(Rect2(p - Vector2(8, 8), Vector2(16, 16)), Color(0.9, 0.65, 0.2))
 			_:

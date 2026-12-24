@@ -22,10 +22,12 @@ func _init() -> void:
 	_test_lamps_skip_platforms()
 	_group("train simulation")
 	_test_train_sim()
+	_test_train_sim_direction()
 	_group("basis helpers")
 	_test_basis()
 	_group("station logic")
 	_test_station_logic()
+	_test_cargo_roles()
 	_group("scoring and streaks")
 	_test_scoring()
 	_group("contracts")
@@ -34,6 +36,8 @@ func _init() -> void:
 	_test_cargo_split()
 	_group("rail rules")
 	_test_rail_logic()
+	_group("rail network")
+	_test_network()
 	_group("campaign")
 	_test_campaign()
 	_group("economy")
@@ -439,6 +443,188 @@ func _test_rail_logic() -> void:
 	check(RailLogic.may_swap("AT_YARD", true), "swap allowed parked at yard")
 	check(not RailLogic.may_swap("loop", true), "no swapping mid-line")
 	check(not RailLogic.may_swap("AT_YARD", false), "no swapping while rolling")
+
+
+func _test_network() -> void:
+	# --- synthetic two-route network with one interchange
+	var net := RailNetwork.build({
+		"routes": [
+			{"id": "loop", "closed": true, "points": [[0, 0, 0], [100, 0, 0], [100, 0, 100], [0, 0, 100]],
+			 "stops": [
+				 {"id": "a", "name": "A", "t": 0.0, "side": 1, "kind": "passenger"},
+				 {"id": "b", "name": "B", "t": 0.25, "side": -1, "kind": "freight"},
+				 {"id": "c", "name": "C", "t": 0.5, "side": 1, "kind": "passenger"},
+				 {"id": "d", "name": "D", "t": 0.75, "side": -1, "kind": "vista"},
+			 ]},
+			{"id": "branch", "closed": false, "turntable_at_end": true,
+			 "points": [[100, 0, 0], [160, 0, 40], [220, 0, 80]],
+			 "stops": [
+				 {"id": "e", "name": "E", "t": 0.33, "side": 1, "kind": "passenger"},
+				 {"id": "f", "name": "F", "t": 0.9, "side": 1, "kind": "freight"},
+			 ]},
+		],
+		"links": [{"from_route": "loop", "near": [100.0, 0.0, 0.0], "to_route": "branch", "to_start": true}],
+		"cargo_roles": {"sources": ["freight"], "sinks": ["market", "central"]},
+	})
+	check(net.routes.size() == 2, "two routes parsed")
+	var loop: RailNetwork.Route = net.route("loop")
+	var branch: RailNetwork.Route = net.route("branch")
+	check(loop != null and branch != null, "routes retrievable by id")
+	check(loop.stops.size() == 4 and branch.stops.size() == 2, "stop counts per route")
+	check(loop.closed and not branch.closed, "closed flags honoured")
+	check(branch.turntable_at_end and branch.turntable_s > 0.0, "turntable parked near the open end")
+	check(loop.stop_by_id.has("b"), "stops indexed by id")
+	# The link anchor sits on the loop at the control point [100,0,0].
+	check(net.links.size() == 1, "one link parsed")
+	var lk: RailNetwork.Link = net.links[0]
+	check_near(lk.from_s, loop.curve.nearest_s(Vector3(100, 0, 0)), 1e-6, "link resolves its arc length on the from-route")
+	check_near(lk.to_s, 0.0, 1e-6, "to_start links pin to the branch beginning")
+	# Reachability across the interchange, both ways.
+	var path_fwd := net.path_between("d", "f")
+	check(path_fwd.size() >= 2, "path crosses the interchange (got %d stops)" % path_fwd.size())
+	check(path_fwd[0] == "d" and path_fwd[path_fwd.size() - 1] == "f", "path runs stop-to-stop")
+	check(net.path_between("f", "a")[0] == "f", "reverse path finds its way back")
+	check(net.all_reachable("a"), "whole synthetic network is connected")
+	check(net.path_between("nope", "a").is_empty(), "unknown stop has no path")
+	check(net.path_between("a", "a") == ["a"], "same stop paths to itself")
+	check(net.stop_ids().size() == 6, "every stop reported once")
+	check(net.route_of_stop("e") == branch, "stop maps back to its route")
+	# Cargo roles parsed for the station layer.
+	check(net.cargo_sources == ["freight"] and net.cargo_sinks == ["market", "central"], "cargo roles parsed")
+
+	# --- the shipped data/network.json must satisfy the design spec
+	var f := FileAccess.open("res://data/network.json", FileAccess.READ)
+	check(f != null, "network.json exists")
+	if f != null:
+		var parsed: Variant = JSON.parse_string(f.get_as_text())
+		f.close()
+		check(parsed is Dictionary, "network.json parses")
+		var real := RailNetwork.build(parsed)
+		check(real.routes.size() >= 2, "at least two routes shipped")
+		for rid in real.routes:
+			var r: RailNetwork.Route = real.routes[rid]
+			check(r.stops.size() >= 5 and r.stops.size() <= 30, "route %s has 5..30 stops (got %d)" % [rid, r.stops.size()])
+		# Unique ids across the whole network.
+		var seen := {}
+		var dup := false
+		for sid in real.stop_ids():
+			if seen.has(sid):
+				dup = true
+			seen[sid] = true
+		check(not dup, "stop ids unique network-wide")
+		# A cross-network journey exists and stays sensible.
+		var first_main := String(real.route("main").stops[0].id)
+		var north: RailNetwork.Route = real.route("north")
+		if north != null:
+			var last_north := String(north.stops[north.stops.size() - 1].id)
+			var long_path := real.path_between(first_main, last_north)
+			check(long_path.size() >= 4, "main-to-terminus journey spans the interchange (%d stops)" % long_path.size())
+			check(real.all_reachable(first_main), "shipped network fully reachable")
+
+
+func _test_train_sim_direction() -> void:
+	# Reverse gear walks s backwards around a closed circuit.
+	var sim := TrainSim.new()
+	sim.loop_length = 100.0
+	sim.dir = -1
+	sim.s = 10.0
+	sim.throttle = 1.0
+	for _i in range(60):
+		sim.step(1.0 / 60.0)
+	check(sim.s < 10.0, "reversed train decreases s (got %.2f)" % sim.s)
+	check(sim.v > 0.0, "still accelerates in reverse")
+	# Wrapping works backwards too.
+	sim.s = 1.0
+	sim.v = 5.0
+	sim.throttle = 0.0
+	sim.brake = 0.0
+	for _i in range(60):
+		sim.step(1.0 / 60.0)
+	check(sim.s > 95.0 or sim.s < 1.0, "reverse wraps through zero (got %.2f)" % sim.s)
+	# Open routes clamp at both physical ends instead of wrapping.
+	var open_sim := TrainSim.new()
+	open_sim.loop_length = 50.0
+	open_sim.closed = false
+	open_sim.s = 48.0
+	open_sim.dir = 1
+	open_sim.throttle = 1.0
+	for _i in range(120):
+		open_sim.step(1.0 / 60.0)
+	check(open_sim.s <= 50.0, "open route clamps at the far end (got %.2f)" % open_sim.s)
+	open_sim.dir = -1
+	open_sim.s = 2.0
+	for _i in range(120):
+		open_sim.step(1.0 / 60.0)
+	check(open_sim.s >= 0.0, "open route clamps at the near end (got %.2f)" % open_sim.s)
+
+
+func _test_cargo_roles() -> void:
+	var ctx := _mk_ctx(4, 6)
+	ctx["cargo_sources"] = ["quarry"]
+	ctx["cargo_sinks"] = ["market"]
+	# A quarry loads crates even though it is not a freight yard.
+	var q := StationLogic.new()
+	q.id = "granite"
+	q.kind = "quarry"
+	q.s_stop = 100.0
+	q.cargo_demand = 3
+	var t1 := {"pax": {}, "cargo": 0}
+	var q_ev: Dictionary = {}
+	for _i in range(120):
+		var e: Variant = q.tick(100.2, 0.0, 1.0 / 60.0, t1, ctx)
+		if e != null:
+			q_ev = e
+	check(int(q_ev.get("loaded", 0)) == 3, "source stations load crates (got %d)" % int(q_ev.get("loaded", 0)))
+	# A market accepts deliveries but never loads.
+	var m := StationLogic.new()
+	m.id = "market"
+	m.kind = "market"
+	m.s_stop = 300.0
+	m.cargo_demand = 4
+	var t2 := {"pax": {}, "cargo": 5}
+	var m_ev: Dictionary = {}
+	for _i in range(120):
+		var e2: Variant = m.tick(300.1, 0.0, 1.0 / 60.0, t2, ctx)
+		if e2 != null:
+			m_ev = e2
+	check(int(m_ev.get("delivered_cargo", 0)) == 5, "sink stations accept cargo (got %d)" % int(m_ev.get("delivered_cargo", 0)))
+	check(int(m_ev.get("loaded", 0)) == 0, "sinks do not load crates")
+	check(int(t2["cargo"]) == 0, "crates leave the train at the sink")
+	# A plain village halt is neither source nor sink: cargo rides through.
+	var v := StationLogic.new()
+	v.id = "moor"
+	v.kind = "vista"
+	v.s_stop = 500.0
+	var t3 := {"pax": {}, "cargo": 2}
+	var v_ev: Dictionary = {}
+	for _i in range(120):
+		var e3: Variant = v.tick(500.0, 0.0, 1.0 / 60.0, t3, ctx)
+		if e3 != null:
+			v_ev = e3
+	check(int(v_ev.get("delivered_cargo", 0)) == 0, "non-sink stations keep cargo aboard")
+	check(int(t3["cargo"]) == 2, "cargo untouched at a vista stop")
+	# Open-route geometry: no wrap-around past the ends.
+	ctx["closed"] = false
+	var o := StationLogic.new()
+	o.id = "end"
+	o.kind = "passenger"
+	o.s_stop = 40.0
+	o.waiting_pax = 0
+	var t4 := {"pax": {}, "cargo": 0}
+	var saw_resolve := false
+	# Train far away on the other side of a 100 m route must NOT trigger.
+	for _i in range(120):
+		var e4: Variant = o.tick(95.0, 0.0, 1.0 / 60.0, t4, ctx)
+		if e4 != null:
+			saw_resolve = true
+	check(not saw_resolve, "open routes measure real distance, not wrapped")
+	var t5 := {"pax": {}, "cargo": 0}
+	var resolved_open := false
+	for _i in range(120):
+		var e5: Variant = o.tick(41.0, 0.0, 1.0 / 60.0, t5, ctx)
+		if e5 != null:
+			resolved_open = true
+	check(resolved_open, "open-route stops resolve normally")
 
 
 func _test_campaign() -> void:

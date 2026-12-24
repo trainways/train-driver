@@ -8,8 +8,10 @@ extends RefCounted
 class_name TrainSim
 
 
-## Arc length of the locomotive reference point along the loop.
+## Arc length of the locomotive reference point along the current curve.
 var s := 0.0
+## Direction of travel along the curve: +1 forwards, -1 reversed (turntable).
+var dir := 1
 ## Current speed in world units (metres) per second, always >= 0.
 var v := 0.0
 ## Commanded inputs, 0..1 (set by the player each frame).
@@ -21,6 +23,8 @@ var acceleration := 2.4
 var brake_force := 6.0
 var coast_decel := 1.2
 var loop_length := 700.0
+## Whether the current curve wraps (closed circuit) or has physical ends.
+var closed := true
 
 
 func apply_loco_def(def: Dictionary) -> void:
@@ -44,10 +48,13 @@ func step(dt: float) -> void:
 	v = clampf(v, 0.0, max_speed)
 	if throttle <= 0.0 and brake <= 0.0 and v < 0.03:
 		v = 0.0
+	var ds := v * dt * dir
+	s += ds
 	if loop_length > 1e-6:
-		s = fposmod(s + v * dt, loop_length)
-	else:
-		s += v * dt
+		if closed:
+			s = fposmod(s, loop_length)
+		else:
+			s = clampf(s, 0.0, loop_length)
 
 
 ## Speed in km/h for the HUD.

@@ -281,11 +281,17 @@ func step(delta: float) -> void:
 
 func _place_units() -> void:
 	for u in _units:
-		var cs := fposmod(sim.s - float(u.center_back), curve.length)
+		# Coaches trail behind the head along the direction of travel.
+		var cs := sim.s - float(u.center_back) * sim.dir
+		if curve.closed and curve.length > 1e-6:
+			cs = fposmod(cs, curve.length)
+		else:
+			cs = clampf(cs, 0.0, curve.length)
 		var fr := curve.frame_at(cs)
 		var node := u.node as Node3D
 		node.global_position = fr.pos + Vector3.UP * RAIL_TOP
-		node.global_basis = _basis_from_fwd(fr.tangent)
+		# Face the way we are actually travelling (turntable reversals flip us).
+		node.global_basis = _basis_from_fwd((fr.tangent as Vector3) * float(sim.dir))
 
 
 static func _basis_from_fwd(fwd: Vector3) -> Basis:
