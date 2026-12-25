@@ -18,6 +18,7 @@ const CHARACTERS_PATH := "res://data/characters.json"
 const BIOME_PATH := "res://data/biomes.json"
 const RIVER_PATH := "res://data/river.json"
 const CHAT_PATH := "res://data/chat.json"
+const SPLASH_MUSIC := "res://assets/music/splash.mp3"
 
 ## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
 ## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
@@ -143,6 +144,7 @@ func _ready() -> void:
 	intro.setup(loco_json.get("locomotives", []), economy.unlocked_locos, economy.locomotive)
 	intro.set_accent(economy.livery_color(economy.livery))
 	intro.refresh()
+	_play_splash_once()
 	if OS.has_environment("MINITRAINS_DUMP_FOLK"):
 		_dump_folk.call_deferred()
 	if OS.has_environment("MINITRAINS_DUMP_TRACK"):
@@ -166,6 +168,28 @@ func _dump_track() -> void:
 				tris = (mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 			print("   ", part.name, " vis=", part.visible, " y=", part.global_position.y,
 				" surfaces=", surfaces, " tris=", tris, " mat=", part.material_override)
+
+
+## The opening theme sting: three seconds of splash.mp3 over the title, then
+## a gentle fade so it never fights the first hint. Missing file = silence.
+func _play_splash_once() -> void:
+	if not ResourceLoader.exists(SPLASH_MUSIC):
+		return
+	var player := AudioStreamPlayer.new()
+	player.name = "SplashMusic"
+	player.stream = load(SPLASH_MUSIC)
+	# Half volume is the house ceiling for stings: present, never startling.
+	player.volume_db = -6.0
+	add_child(player)
+	player.play()
+	var tw := create_tween()
+	tw.tween_interval(3.0)
+	# Godot 4 speaks decibels: a glide down is its gentle fade-out.
+	tw.tween_property(player, "volume_db", -50.0, 1.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(player):
+			player.stop()
+			player.queue_free())
 
 
 ## One-shot grounding report for tuning NPC placement: who stands where and
