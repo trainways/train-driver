@@ -2240,10 +2240,12 @@ func _on_playtest_feature(id: String) -> void:
 			_pt_pip_ride()
 		"pip_deliver":
 			_pt_pip_ride()
-			get_tree().create_timer(1.6).timeout.connect(func() -> void: _pt_visit_station("central"))
+			# Slow renderers run sim time slower than wall time; give the first stop
+			# room to finish its dwell before hopping on.
+			get_tree().create_timer(3.6).timeout.connect(func() -> void: _pt_visit_station("central"))
 		"puppy_deliver":
 			_pt_visit_station("bramley")
-			get_tree().create_timer(1.6).timeout.connect(func() -> void: _pt_visit_station("market"))
+			get_tree().create_timer(3.6).timeout.connect(func() -> void: _pt_visit_station("market"))
 		"crew_cheer":
 			_pt_crew_cheer()
 		"turntable":
