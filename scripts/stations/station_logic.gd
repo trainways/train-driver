@@ -59,6 +59,12 @@ static func grade_for(err_abs: float) -> String:
 ## ctx: {"fares": Dictionary, "pax_cap": int, "cargo_cap": int,
 ##       "rng": RandomNumberGenerator, "loop_length": float,
 ##       "closed": bool, "cargo_sources": Array, "cargo_sinks": Array}
+## True once the current approach has been resolved (cleared when the train
+## leaves the stop zone and comes back for another visit).
+func is_resolved() -> bool:
+	return _resolved
+
+
 func tick(train_s: float, train_v: float, dt: float, train: Dictionary, ctx: Dictionary) -> Variant:
 	_regen(dt, ctx if ctx != null else {})
 	# Closed circuits measure distance the short way round; open routes use a

@@ -1930,7 +1930,10 @@ func _update_hud() -> void:
 			if String(st.meta.route) != _route_id:
 				continue
 			var dl := _ahead_to(float(st.meta.s_stop))
-			if dl > 0.5 and dl < best:
+			# Once a stop is served, a train sitting a few metres short of the
+			# sign is done with it: NEXT moves on to the following station.
+			var served_here: bool = dl <= float(st.logic.zone_half) and bool(st.logic.is_resolved())
+			if dl > 0.5 and not served_here and dl < best:
 				best = dl
 				next_name = String(st.meta.name)
 				next_dist = int(round(dl))

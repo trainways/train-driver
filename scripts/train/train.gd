@@ -324,10 +324,12 @@ func play_whistle() -> void:
 func pop(text: String, color: Color) -> void:
 	if _pop_label == null:
 		_pop_label = Label3D.new()
-		_pop_label.font_size = 80
-		_pop_label.pixel_size = 0.03
+		# Sized to sit over the engine in chase view without running off the
+		# sides of the screen on long stop reports.
+		_pop_label.font_size = 52
+		_pop_label.pixel_size = 0.024
 		_pop_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_pop_label.outline_size = 16
+		_pop_label.outline_size = 12
 		add_child(_pop_label)
 	if _units.is_empty():
 		return
