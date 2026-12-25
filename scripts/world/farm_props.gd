@@ -53,6 +53,8 @@ static func sheep() -> Node3D:
 	var sm := SphereMesh.new()
 	sm.radius = 0.42
 	sm.height = 0.66
+	sm.radial_segments = 7
+	sm.rings = 4
 	mi.mesh = sm
 	mi.position = Vector3(0, 0.62, 0)
 	mi.scale = Vector3(1.25, 1.0, 1.0)
@@ -119,70 +121,159 @@ static func windmill() -> Node3D:
 	return root
 
 
-## A flat coloured field patch with an optional fence ring around it.
-static func field(w: float, d: float, color: Color, fenced := true) -> Node3D:
-	var root := Node3D.new()
-	root.name = "Field"
+## A ploughed field: ONE merged mesh (crop + furrows + rails) so a whole
+## field costs a single draw call. Posts are left out on purpose — they live
+## in the island-wide fence MultiMesh (see fence_post_transforms).
+static func field(w: float, d: float, color: Color) -> Node3D:
+	var tmp := Node3D.new()
+	tmp.name = "FieldTmp"
 	var quad := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(w, d)
 	quad.mesh = pm
 	quad.position = Vector3(0, 0.03, 0)
-	quad.material_override = _mat(color, 1.0)
-	root.add_child(quad)
+	var qmat := _mat(color, 1.0)
+	quad.material_override = qmat
+	tmp.add_child(quad)
 	# Furrows: thin darker stripes so fields read as ploughed, not painted.
 	var stripes := maxi(int(w / 3.0), 2)
 	for i in range(stripes):
 		var x := -w * 0.5 + (float(i) + 0.5) * (w / stripes)
-		_box(root, Vector3(w / stripes * 0.42, 0.02, d * 0.96), Vector3(x, 0.045, 0),
+		_box(tmp, Vector3(w / stripes * 0.42, 0.02, d * 0.96), Vector3(x, 0.045, 0),
 			color.darkened(0.18), "Furrow")
-	if fenced:
-		var posts := Node3D.new()
-		posts.name = "Fence"
-		root.add_child(posts)
-		var step := 3.0
-		var hx := w * 0.5
-		var hz := d * 0.5
-		var perimeter: Array = []
-		var x := -hx
-		while x <= hx:
-			perimeter.append(Vector3(x, 0, -hz))
-			perimeter.append(Vector3(x, 0, hz))
-			x += step
-		var z := -hz + step
-		while z <= hz - step:
-			perimeter.append(Vector3(-hx, 0, z))
-			perimeter.append(Vector3(hx, 0, z))
-			z += step
-		var wood := Color(0.45, 0.34, 0.22)
-		for pp in perimeter:
-			_box(posts, Vector3(0.1, 0.85, 0.1), pp + Vector3(0, 0.42, 0), wood, "Post")
-		_box(posts, Vector3(w, 0.06, 0.06), Vector3(0, 0.62, -hz), wood, "RailA")
-		_box(posts, Vector3(w, 0.06, 0.06), Vector3(0, 0.62, hz), wood, "RailB")
-		_box(posts, Vector3(0.06, 0.06, d), Vector3(-hx, 0.62, 0), wood, "RailC")
-		_box(posts, Vector3(0.06, 0.06, d), Vector3(hx, 0.62, 0), wood, "RailD")
+	var wood := Color(0.45, 0.34, 0.22)
+	var hx := w * 0.5
+	var hz := d * 0.5
+	_box(tmp, Vector3(w, 0.06, 0.06), Vector3(0, 0.62, -hz), wood, "RailA")
+	_box(tmp, Vector3(w, 0.06, 0.06), Vector3(0, 0.62, hz), wood, "RailB")
+	_box(tmp, Vector3(0.06, 0.06, d), Vector3(-hx, 0.62, 0), wood, "RailC")
+	_box(tmp, Vector3(0.06, 0.06, d), Vector3(hx, 0.62, 0), wood, "RailD")
+	var root := Node3D.new()
+	root.name = "Field"
+	var mi := MeshInstance3D.new()
+	mi.mesh = Bake.merge_all([tmp])
+	tmp.free()
+	# Vertex colours carried the materials through the bake; give the merged
+	# mesh its own plain material instead (colours are baked per vertex).
+	mi.material_override = vertex_material()
+	root.add_child(mi)
 	return root
 
 
-## One fluffy cloud cluster: squashed spheres, softly self-lit against the sky.
+static func vertex_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 1.0
+	return m
+
+
+## Low-poly source meshes for MultiMesh crowds: one draw call covers every
+## copy on the island. Budget-first shapes (a tree is two boxes, ~24 tris)
+## because the compat renderer pays per triangle AND per draw call.
+static func tree_mesh() -> ArrayMesh:
+	var tmp := Node3D.new()
+	_box(tmp, Vector3(0.35, 1.6, 0.35), Vector3(0, 0.8, 0), Color.WHITE, "Trunk")
+	_box(tmp, Vector3(1.6, 1.5, 1.6), Vector3(0, 2.2, 0), Color.WHITE, "Lower")
+	_box(tmp, Vector3(1.1, 1.1, 1.1), Vector3(0, 3.3, 0), Color.WHITE, "Upper")
+	var m := Bake.merge_all([tmp])
+	tmp.free()
+	return m
+
+
+static func rock_mesh() -> ArrayMesh:
+	var tmp := Node3D.new()
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.6
+	sm.height = 1.2
+	# Chunky facets on purpose: this mesh feeds a MultiMesh of island rocks.
+	sm.radial_segments = 7
+	sm.rings = 4
+	mi.mesh = sm
+	mi.scale = Vector3(1.2, 0.6, 1.0)
+	mi.position = Vector3(0, 0.3, 0)
+	tmp.add_child(mi)
+	var m := Bake.merge_all([tmp])
+	tmp.free()
+	return m
+
+
+static func flower_mesh() -> ArrayMesh:
+	var tmp := Node3D.new()
+	_box(tmp, Vector3(0.06, 0.34, 0.06), Vector3(0, 0.17, 0), Color.WHITE, "Stem")
+	_box(tmp, Vector3(0.22, 0.16, 0.22), Vector3(0, 0.4, 0), Color.WHITE, "Bloom")
+	var m := Bake.merge_all([tmp])
+	tmp.free()
+	return m
+
+
+static func lamp_mesh() -> ArrayMesh:
+	var tmp := Node3D.new()
+	_box(tmp, Vector3(0.1, 2.6, 0.1), Vector3(0, 1.3, 0), Color.WHITE, "Post")
+	_box(tmp, Vector3(0.34, 0.4, 0.34), Vector3(0, 2.7, 0), Color.WHITE, "Head")
+	var m := Bake.merge_all([tmp])
+	tmp.free()
+	return m
+
+
+## A single fence post, base at y=0: the source of the island's fence batch.
+static func post_mesh() -> ArrayMesh:
+	var tmp := Node3D.new()
+	_box(tmp, Vector3(0.1, 0.85, 0.1), Vector3(0, 0.425, 0), Color.WHITE, "Post")
+	var m := Bake.merge_all([tmp])
+	tmp.free()
+	return m
+
+
+## Every fence post standing around a field rectangle, in world space.
+## Pure maths: one MultiMesh can then carry a thousand posts.
+static func fence_post_transforms(pos: Vector3, rot_y: float, w: float, d: float, step := 3.0) -> Array:
+	var out: Array = []
+	var basis := Basis.from_euler(Vector3.UP * rot_y)
+	var hx := w * 0.5
+	var hz := d * 0.5
+	var pts: Array = []
+	var x := -hx
+	while x <= hx + 0.01:
+		pts.append(Vector3(x, 0, -hz))
+		pts.append(Vector3(x, 0, hz))
+		x += step
+	var z := -hz + step
+	while z <= hz - step + 0.01:
+		pts.append(Vector3(-hx, 0, z))
+		pts.append(Vector3(hx, 0, z))
+		z += step
+	for p in pts:
+		out.append(Transform3D(basis, pos + basis * (p as Vector3)))
+	return out
+
+
+## One fluffy cloud cluster: squashed spheres baked into a single mesh so
+## twelve clusters cost twelve draw calls, not sixty. Softly self-lit.
 static func cloud(rng: RandomNumberGenerator) -> Node3D:
-	var root := Node3D.new()
-	root.name = "Cloud"
+	var tmp := Node3D.new()
+	tmp.name = "PuffBatch"
 	var puffs := rng.randi_range(3, 6)
 	for i in range(puffs):
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
 		sm.radius = 1.0
 		sm.height = 2.0
+		sm.radial_segments = 8
+		sm.rings = 5
 		mi.mesh = sm
 		mi.scale = Vector3(rng.randf_range(3.5, 8.0), rng.randf_range(1.4, 2.4), rng.randf_range(2.8, 5.0))
 		mi.position = Vector3(rng.randf_range(-6.0, 6.0), rng.randf_range(-0.6, 0.6), rng.randf_range(-3.5, 3.5))
 		var m := StandardMaterial3D.new()
 		m.albedo_color = Color(0.98, 0.98, 1.0)
-		m.roughness = 1.0
-		m.emission_enabled = true
-		m.emission = Color(0.9, 0.92, 0.98)
-		m.emission_energy_multiplier = 0.35
 		mi.material_override = m
-		root.add_child(mi)
+		tmp.add_child(mi)
+	var mesh := Bake.merge_all([tmp])
+	tmp.free()
+	var root := Node3D.new()
+	root.name = "Cloud"
+	var cm := MeshInstance3D.new()
+	cm.mesh = mesh
+	cm.material_override = Bake.baked_material(true)
+	root.add_child(cm)
 	return root

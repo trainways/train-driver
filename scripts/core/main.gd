@@ -20,14 +20,9 @@ const RIVER_PATH := "res://data/river.json"
 const CHAT_PATH := "res://data/chat.json"
 const SPLASH_MUSIC := "res://assets/music/splash.mp3"
 
-## Prop catalogue: kind -> {model, fit extent, axis (-1 longest horizontal),
-## tint}. Meshy prop GLBs are untextured clay, so they get a flat toy colour.
-const PROP_KINDS := {
-	"trees": {"model": "res://assets/models/prop_tree/model.glb", "fit": 5.5, "axis": 1, "tint": [0.30, 0.60, 0.28]},
-	"rocks": {"model": "res://assets/models/prop_rock/model.glb", "fit": 2.2, "axis": -1, "tint": [0.52, 0.53, 0.56]},
-	"flowers": {"model": "res://assets/models/prop_flowers/model.glb", "fit": 0.5, "axis": 1, "tint": [0.95, 0.45, 0.55]},
-	"lamp": {"model": "res://assets/models/prop_lamp/model.glb", "fit": 3.4, "axis": 1, "tint": [0.22, 0.24, 0.28]},
-}
+## Prop catalogue retired: repeats are MultiMesh batches of low-poly source
+## meshes now (FarmProps.tree_mesh & friends) — one draw call per category.
+
 const BUILDING_FIT := {"building_shop": 7.0, "building_cottage": 5.5}
 const POWER_WORD := {"steam": "STEAM", "diesel": "DIESEL", "electric": "POWER", "rocket": "ROCKET"}
 
@@ -79,6 +74,7 @@ var _clouds: Clouds = null     # Lazy sky traffic overhead
 var _playtest: PlaytestMenu = null
 var _cele_idx := 0
 var _splash: SplashScreen = null
+var _fps_probe := 0.0
 var _rng := RandomNumberGenerator.new()
 var _btn_gas := false
 var _btn_brake := false
@@ -130,6 +126,12 @@ func _ready() -> void:
 	_rng.seed = 20261225
 	# Cap the frame rate: a stationary scene should not burn the battery/CPU.
 	Engine.max_fps = 60
+	# Software rasterisers (llvmpipe & friends) choke at 60fps and heat up:
+	# half the ceiling keeps them responsive instead of molten.
+	var adapter := RenderingServer.get_video_adapter_name().to_lower()
+	if "llvmpipe" in adapter or "softpipe" in adapter \
+			or "swiftshader" in adapter or "software" in adapter:
+		Engine.max_fps = 30
 	_load_data()
 	_build_environment()
 	_build_track_and_stations()
@@ -405,6 +407,11 @@ func _build_scenery() -> void:
 	var placements: Array = []
 	var scatter_cfg: Dictionary = line_json.get("scatter", {})
 	var si := 0
+	var tree_xforms: Array = []
+	var rock_xforms: Array = []
+	var flower_xforms: Array = []
+	var lamp_xforms: Array = []
+	var post_xforms: Array = []
 	for rid in net.routes:
 		var sc: Dictionary = scatter_cfg.duplicate()
 		sc["seed"] = int(scatter_cfg.get("seed", 7)) + si * 1000
@@ -435,10 +442,12 @@ func _build_scenery() -> void:
 			"field":
 				var sz: Array = p.get("size", [18.0, 14.0])
 				var fnode := FarmProps.field(float(sz[0]), float(sz[1]),
-					Color(0.78, 0.66, 0.32) if bool(p.get("wheat", false)) else Color(0.44, 0.6, 0.3), true)
+					Color(0.78, 0.66, 0.32) if bool(p.get("wheat", false)) else Color(0.44, 0.6, 0.3))
 				fnode.position = ppos
 				fnode.rotation.y = prot
 				add_child(fnode)
+				# The posts around this field join the island-wide fence batch.
+				post_xforms.append_array(FarmProps.fence_post_transforms(ppos, prot, float(sz[0]), float(sz[1])))
 			"hay":
 				var hb := FarmProps.hay_bale()
 				hb.position = ppos
@@ -449,45 +458,69 @@ func _build_scenery() -> void:
 				var crng := RandomNumberGenerator.new()
 				crng.seed = hash(ppos) + 17
 				var cw := FarmProps.cow(crng.randf() < 0.25)
-				cw.position = ppos
-				cw.rotation.y = prot
-				cw.scale = Vector3.ONE * pscale
-				add_child(cw)
+				# One animal, one draw: fold its parts into a single mesh here
+				# (a handful of primitives — microseconds), keep colour variety.
+				var cmesh := Bake.merge_all([cw])
+				cw.free()
+				var cmi := MeshInstance3D.new()
+				cmi.mesh = cmesh
+				cmi.material_override = FarmProps.vertex_material()
+				cmi.position = ppos
+				cmi.rotation.y = prot
+				cmi.scale = Vector3.ONE * pscale
+				add_child(cmi)
 			"sheep":
-				var sh := FarmProps.sheep()
-				sh.position = ppos
-				sh.rotation.y = prot
-				sh.scale = Vector3.ONE * pscale
-				add_child(sh)
+				var shn := FarmProps.sheep()
+				var smesh := Bake.merge_all([shn])
+				shn.free()
+				var smi := MeshInstance3D.new()
+				smi.mesh = smesh
+				smi.material_override = FarmProps.vertex_material()
+				smi.position = ppos
+				smi.rotation.y = prot
+				smi.scale = Vector3.ONE * pscale
+				add_child(smi)
 			"windmill":
-				var wm := FarmProps.windmill()
-				wm.position = ppos
-				wm.rotation.y = prot
-				add_child(wm)
-				_spinners.append(wm)
+				var wmn := FarmProps.windmill()
+				var sails := wmn.get_node_or_null("Sails")
+				if sails != null:
+					wmn.remove_child(sails)
+				var wmesh := Bake.merge_all([wmn])
+				wmn.free()
+				var mill := Node3D.new()
+				mill.position = ppos
+				mill.rotation.y = prot
+				var wmi := MeshInstance3D.new()
+				wmi.mesh = wmesh
+				wmi.material_override = FarmProps.vertex_material()
+				mill.add_child(wmi)
+				if sails != null:
+					mill.add_child(sails)
+				add_child(mill)
+				_spinners.append(mill)
+			"trees":
+				tree_xforms.append(_scat_xform(ppos, prot, pscale))
+			"rocks":
+				rock_xforms.append(_scat_xform(ppos, prot, pscale))
+			"flowers":
+				flower_xforms.append(_scat_xform(ppos, prot, pscale))
+			"lamp":
+				lamp_xforms.append(_scat_xform(ppos, prot, pscale))
 			_:
-				if not PROP_KINDS.has(kind):
-					continue
-				var info: Dictionary = PROP_KINDS[kind]
-				var ppath := String(info.model)
-				if not ResourceLoader.exists(ppath):
-					continue
-				var pp: PackedScene = load(ppath)
-				if pp == null:
-					continue
-				var pinv := pp.instantiate() as Node3D
-				ModelUtil.fit_and_place(pinv, float(info.fit), prot, int(info.axis))
-				var tint_arr: Array = info.get("tint", [])
-				if tint_arr.size() >= 3:
-					ModelUtil.tint(pinv, Color(float(tint_arr[0]), float(tint_arr[1]), float(tint_arr[2])))
-				pinv.position += ppos
-				if pscale != 1.0:
-					pinv.scale *= pscale
-				add_child(pinv)
+				pass
+
+	# Repetition is MultiMesh territory: every tree/rock/flower/lamp/post on
+	# the island costs ONE draw call each, however many stand.
+	_mm_batch("Trees", FarmProps.tree_mesh(), tree_xforms, Color(0.30, 0.60, 0.28))
+	_mm_batch("Rocks", FarmProps.rock_mesh(), rock_xforms, Color(0.52, 0.53, 0.56))
+	_mm_batch("Flowers", FarmProps.flower_mesh(), flower_xforms, Color(0.95, 0.45, 0.55))
+	_mm_batch("Lamps", FarmProps.lamp_mesh(), lamp_xforms, Color(0.22, 0.24, 0.28))
+	_mm_batch("FencePosts", FarmProps.post_mesh(), post_xforms, Color(0.45, 0.34, 0.22))
 
 	# Clouds: a soft ceiling of drifting clusters above the whole island.
+	var low_power := OS.has_environment("MINITRAINS_LOW_POWER")
 	var cloud_cfg: Dictionary = biomes_json.get("clouds", {})
-	if int(cloud_cfg.get("count", 0)) > 0 and _clouds == null:
+	if int(cloud_cfg.get("count", 0)) > 0 and not low_power and _clouds == null:
 		_clouds = Clouds.new()
 		_clouds.name = "Clouds"
 		add_child(_clouds)
@@ -535,6 +568,31 @@ func _add_bed_regions(track: TrackBuilder, rid: String, r: RailNetwork.Route) ->
 			})
 	if not regions.is_empty():
 		track.add_ballast_regions(regions)
+
+
+## Transform for a scattered prop: yaw + uniform scale about its feet.
+static func _scat_xform(pos: Vector3, rot_y: float, s: float) -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3.UP * rot_y).scaled(Vector3.ONE * s), pos)
+
+
+## One MultiMeshInstance3D carrying a whole category of repeatable props.
+func _mm_batch(node_name: String, src: Mesh, xforms: Array, color: Color) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = src
+	mm.instance_count = xforms.size()
+	for i in range(xforms.size()):
+		mm.set_instance_transform(i, xforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = node_name
+	mmi.multimesh = mm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 1.0
+	mmi.material_override = mat
+	add_child(mmi)
 
 
 ## Rivers cut across the line where the data says so; Moss Bridge finally
@@ -1379,6 +1437,11 @@ func _build_ui() -> void:
 
 func _process(delta: float) -> void:
 	var d := minf(delta, 0.05)
+	if OS.has_environment("MINITRAINS_FPS"):
+		_fps_probe += d
+		if _fps_probe >= 5.0:
+			_fps_probe = 0.0
+			print("[fps] %.1f" % Engine.get_frames_per_second())
 
 	var cinematic := _intro_active or _fly_t >= 0.0 or _map_open
 	var gas := (not cinematic) and (_btn_gas or Input.is_action_pressed("gas"))

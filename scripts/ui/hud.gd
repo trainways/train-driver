@@ -660,9 +660,14 @@ func set_contracts(offered: Array) -> void:
 		_make_label(right, "+%dc" % int(o.get("coins", 0)), 26, Color(1.0, 0.85, 0.3))
 		var badge := _make_label(right, String(o.get("badge", "")), 15, _badge_color(String(o.get("badge", ""))))
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	# Re-measure once the real cards exist: a stale minimum size would push
-	# the whole panel off the right-hand edge.
-	_place_rect(_contract_panel, Vector2(1, 0), _contract_panel.get_combined_minimum_size(), Vector2(12, 12))
+	# Pin an honest size: title + two cards. Measuring mid-queue-free used to
+	# inherit the ghosts' heights and grow the shelf into a dark monolith.
+	_contract_panel.anchor_left = 1.0
+	_contract_panel.anchor_right = 1.0
+	_contract_panel.offset_left = -470.0
+	_contract_panel.offset_right = -12.0
+	_contract_panel.offset_top = 12.0
+	_contract_panel.offset_bottom = 12.0 + 262.0
 
 
 static func _badge_color(badge: String) -> Color:

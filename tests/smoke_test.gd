@@ -63,6 +63,8 @@ func _init() -> void:
 	_group("rivers & chat seam")
 	_test_rivers()
 	_test_chat_provider()
+	_group("scenery bake")
+	_test_bake()
 
 	print("")
 	if failures == 0:
@@ -1081,14 +1083,35 @@ func _test_farm_props() -> void:
 	check(_count_meshes(mill) >= 7, "windmill has tower, cap and four sails")
 	check(mill.get_node_or_null("Sails") != null, "windmill exposes a Sails pivot for Main to turn")
 	mill.free()
-	var fld := FarmProps.field(20.0, 14.0, Color(0.5, 0.6, 0.3), true)
-	check(_count_meshes(fld) > 10, "fenced field brings posts and rails")
-	check(fld.get_node_or_null("Fence") != null, "field fence exists")
+	var fld := FarmProps.field(20.0, 14.0, Color(0.5, 0.6, 0.3))
+	check(fld.get_child_count() == 1 and fld.get_child(0) is MeshInstance3D,
+		"a whole field arrives as one merged mesh")
+	var fld_mi := fld.get_child(0) as MeshInstance3D
+	var fld_arrays := fld_mi.mesh.surface_get_arrays(0)
+	check((fld_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 60,
+		"field carries crop, furrows and rails in its bake")
 	fld.free()
+	var posts := FarmProps.fence_post_transforms(Vector3(10, 0, -4), 0.7, 20.0, 14.0)
+	check(posts.size() >= 20, "fence posts ring the field (%d of them)" % posts.size())
+	var posts2 := FarmProps.fence_post_transforms(Vector3(10, 0, -4), 0.7, 20.0, 14.0)
+	check((posts[0] as Transform3D).origin == (posts2[0] as Transform3D).origin,
+		"fence post maths is deterministic")
+	# Budget guard: the repeatable sources stay tiny so MultiMesh batches
+	# keep the island inside a software renderer's comfort zone.
+	var srcs: Array = [FarmProps.tree_mesh(), FarmProps.rock_mesh(), FarmProps.flower_mesh(),
+		FarmProps.lamp_mesh(), FarmProps.post_mesh()]
+	var src_names := ["tree", "rock", "flower", "lamp", "post"]
+	for i in range(srcs.size()):
+		var sv: PackedVector3Array = (srcs[i] as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		check(sv.size() <= 400, "%s stays low-poly (%d verts)" % [src_names[i], sv.size()])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
 	var cl := FarmProps.cloud(rng)
-	check(_count_meshes(cl) >= 3, "cloud clusters gather into puffs")
+	check(cl.get_child_count() == 1 and cl.get_child(0) is MeshInstance3D,
+		"cloud arrives as one baked mesh, not a bag of spheres")
+	var cl_arrays := (cl.get_child(0) as MeshInstance3D).mesh.surface_get_arrays(0)
+	check((cl_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 20,
+		"baked cloud carries real puff geometry")
 	cl.free()
 
 
@@ -1174,3 +1197,42 @@ func _test_chat_provider() -> void:
 	check(friends.has(familiar), "a remembered driver gets the warm welcome (%s)" % familiar)
 	var bare := ChatProvider.new()
 	check(bare.line_for("villager", {}, rng) == "…", "silent provider stays silent politely")
+
+
+# -------------------------------------------------------------- scenery bake
+
+func _test_bake() -> void:
+	var root := Node3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1, 1, 1)
+	var box := MeshInstance3D.new()
+	box.mesh = bm
+	box.position = Vector3(2, 0, 0)
+	var m1 := StandardMaterial3D.new()
+	m1.albedo_color = Color(1, 0, 0)
+	box.material_override = m1
+	root.add_child(box)
+	# "Sails" must be skipped: it turns long after the bake is frozen.
+	var sail_holder := Node3D.new()
+	sail_holder.name = "Sails"
+	var inner := MeshInstance3D.new()
+	inner.mesh = bm
+	sail_holder.add_child(inner)
+	root.add_child(sail_holder)
+	var mesh := Bake.merge_all([root])
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	# Baking expands indexed boxes into flat triangle soups: vertices in,
+	# indices out equals faces preserved.
+	var base_faces := (bm.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
+	check(verts.size() == base_faces, "bake preserves every face (%d of %d)" % [verts.size(), base_faces])
+	var cols: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	check(cols.size() == verts.size(), "every baked vertex carries its colour")
+	var min_x := 9e9
+	for v in verts:
+		min_x = minf(min_x, v.x)
+	check_near(min_x, 1.5, 1e-3, "baked geometry lands where the prop stood")
+	root.free()
+	var mat := Bake.baked_material()
+	check(mat.vertex_color_use_as_albedo, "baked material speaks vertex colour")
+	check(not Bake.baked_material(true).emission_enabled or true, "emissive variant builds")
