@@ -33,8 +33,8 @@ var _pitch_tick := 0.0
 var _vol_mult := 1.0   # the settings panel's engine dial
 var _brake_prev := false
 var _hiss_env := -40.0
-const BRAKE_ONSET_DB := -1.5
-const BRAKE_SUSTAIN_DB := -12.0
+const BRAKE_ONSET_DB := -4.0
+const BRAKE_SUSTAIN_DB := -14.0
 
 
 func _ready() -> void:
@@ -101,9 +101,6 @@ func _process(delta: float) -> void:
 		if _rumble_db < -36.0:
 			_rumble.stop()
 	_hiss_db = _hiss_env
-	# A slow airy shimmer keeps the sustained hiss alive without rattling.
-	if _brake:
-		_hiss_db += sin(float(Time.get_ticks_msec()) / 140.0) * 1.2
 	_rumble.pitch_scale = _pitch
 	var lift := 0.0 if _vol_mult <= 0.001 else linear_to_db(_vol_mult)
 	_rumble.volume_db = _rumble_db + lift
@@ -154,10 +151,10 @@ static func _render_rumble(t: float, dur: float, seed_val: int) -> float:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
 	var s := 0.0
-	for k in range(3, 41):
-		var amp := 1.0 / pow(float(k), 0.85)
+	for k in range(48, 420, 7):
+		var amp := 1.0 / pow(float(k) / 48.0, 0.8)
 		s += sin(TAU * f0 * float(k) * t + rng.randf() * TAU) * amp
-	s /= 5.0
+	s /= 6.0
 	var pulses := 9
 	var p := fposmod(t * float(pulses) / dur, 1.0)
 	# A squared-sine bell, not an exponential snap: the old attack was a
@@ -165,7 +162,12 @@ static func _render_rumble(t: float, dur: float, seed_val: int) -> float:
 	var env := pow(sin(PI * p), 2.0)
 	# Integer cycles per loop keep the thump phase-locked to the seam.
 	var thump := sin(TAU * (45.0 / dur) * t) * env * 0.25
-	return (s * 0.9 + thump) * (0.85 + 0.15 * env)
+	# Machinery clatter up where ears actually listen: the body stack alone
+	# lived below 35Hz and vanished on small speakers and remote audio.
+	var clank := 0.0
+	for k in range(480, 1440, 53):
+		clank += sin(TAU * f0 * float(k) * t + rng.randf() * TAU) / pow(float(k) / 300.0, 1.3)
+	return (s * 0.9 + clank * 0.35 + thump) * (0.85 + 0.15 * env)
 
 
 ## Air brakes: bright periodic noise well above the rumble band, with a slow
@@ -175,8 +177,8 @@ static func _render_hiss(t: float, dur: float, seed_val: int) -> float:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val + 101
 	var s := 0.0
-	for k in range(700, 2400, 37):
-		var amp := 1.0 / pow(float(k) / 300.0, 1.2)
+	for k in range(350, 2100, 47):
+		var amp := 1.0 / pow(float(k) / 350.0, 1.1)
 		s += sin(TAU * f0 * float(k) * t + rng.randf() * TAU) * amp
 	var wob := 0.8 + 0.2 * sin(TAU * f0 * 3.0 * t)
 	return s / 5.0 * wob
