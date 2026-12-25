@@ -75,6 +75,7 @@ var _playtest: PlaytestMenu = null
 var _cele_idx := 0
 var _splash: SplashScreen = null
 var _fps_probe := 0.0
+var _remote_mode := false
 var _rng := RandomNumberGenerator.new()
 var _btn_gas := false
 var _btn_brake := false
@@ -132,6 +133,13 @@ func _ready() -> void:
 	if "llvmpipe" in adapter or "softpipe" in adapter \
 			or "swiftshader" in adapter or "software" in adapter:
 		Engine.max_fps = 30
+	# Remote-desktop sessions (RDP et al) choke on full-rate, full-size frames:
+	# the encoder, not the GPU, is the ceiling. Fewer pixels, half rate, no
+	# drifting clouds = a stream that actually feels smooth.
+	_remote_mode = OS.has_environment("MINITRAINS_REMOTE")
+	if _remote_mode:
+		Engine.max_fps = 30
+		get_window().content_scale_size = Vector2i(int(1280.0 * 0.75), int(854.0 * 0.75))
 	_load_data()
 	_build_environment()
 	_build_track_and_stations()
@@ -518,7 +526,7 @@ func _build_scenery() -> void:
 	_mm_batch("FencePosts", FarmProps.post_mesh(), post_xforms, Color(0.45, 0.34, 0.22))
 
 	# Clouds: a soft ceiling of drifting clusters above the whole island.
-	var low_power := OS.has_environment("MINITRAINS_LOW_POWER")
+	var low_power := OS.has_environment("MINITRAINS_LOW_POWER") or _remote_mode
 	var cloud_cfg: Dictionary = biomes_json.get("clouds", {})
 	if int(cloud_cfg.get("count", 0)) > 0 and not low_power and _clouds == null:
 		_clouds = Clouds.new()
