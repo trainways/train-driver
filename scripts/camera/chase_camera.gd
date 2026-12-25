@@ -33,7 +33,7 @@ func cycle_mode() -> Mode:
 
 ## Called by Main every frame after the train has stepped.
 ## `override` ({pos, focus}) from the cinematic director wins when present.
-func follow(train: Node3D, delta: float, override: Dictionary = {}) -> void:
+func follow(train: Node3D, delta: float, override: Dictionary = {}, tail: Node3D = null) -> void:
 	var fwd := -train.global_basis.z
 	fwd.y = 0.0
 	if fwd.length_squared() < 1e-6:
@@ -52,9 +52,18 @@ func follow(train: Node3D, delta: float, override: Dictionary = {}) -> void:
 				desired_pos = pos + fwd * 0.9 + Vector3.UP * 2.35
 				desired_focus = pos + fwd * 14.0 + Vector3.UP * 1.7
 			Mode.CHASE:
-				# Elevated and pulled back far enough that the whole consist
-				# reads in frame — engines included, face-on.
-				desired_pos = pos - fwd * 15.0 + Vector3.UP * 7.2
+				# Anchor the pull-back to the rear vehicle along the track's
+				# own tangent: a longer consist or a tight bend can no longer
+				# swallow the camera (the tail sits on the curve, the old
+				# straight 15 m behind the loco cut through coaches on bends).
+				var anchor := tail if tail != null else train
+				var anchor_pos: Vector3 = anchor.global_position
+				var afwd := -anchor.global_basis.z
+				afwd.y = 0.0
+				if afwd.length_squared() < 1e-6:
+					afwd = fwd
+				afwd = afwd.normalized()
+				desired_pos = anchor_pos - afwd * 9.5 + Vector3.UP * 7.2
 				desired_focus = pos + fwd * 3.0 + Vector3.UP * 1.0
 			Mode.CLOSE:
 				desired_pos = pos - fwd * 4.5 + Vector3.UP * 3.2

@@ -1631,7 +1631,7 @@ func _process(delta: float) -> void:
 				var face_yaw := atan2(-to_cam.x, -to_cam.z)
 				var wobble := sin(Time.get_ticks_msec() * 0.0012) * 0.12
 				_show_pivot.rotation.y = face_yaw + wobble
-	camera.follow(_showroom if _intro_active else train.head(), d, override)
+	camera.follow(_showroom if _intro_active else train.head(), d, override, null if _intro_active else train.tail())
 
 	economy.tick_save(d)
 

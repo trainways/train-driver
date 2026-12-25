@@ -269,6 +269,13 @@ func head() -> Node3D:
 	return _units[0].node as Node3D
 
 
+## Rearmost vehicle of the consist (the loco itself when running light).
+func tail() -> Node3D:
+	if _units.is_empty():
+		return self
+	return _units[_units.size() - 1].node as Node3D
+
+
 func set_brake(b: bool) -> void:
 	braking = b
 
