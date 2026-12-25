@@ -873,10 +873,16 @@ func _test_campaign() -> void:
 func _test_economy() -> void:
 	var econ_json := _json("res://data/economy.json")
 	var loco_json := _json("res://data/locomotives.json")
+	# Work on a scratch copy so running the suite neither clobbers a real
+	# player's save nor depends on their leaderboard records.
+	var save_path := Economy.SAVE_PATH
+	var had_save := FileAccess.file_exists(save_path)
+	var saved_text := FileAccess.get_file_as_string(save_path) if had_save else ""
 	var eco := Economy.new()
 	eco.configure(econ_json, loco_json)
 	# configure() may have loaded a previous save from user:// — reset for determinism.
 	eco.reset_to_default()
+	eco.records.clear()
 	check(eco.coins == int(econ_json["starting_coins"]), "starts with configured coins")
 	check(eco.locomotive == "puffer", "starts with the steam engine")
 	eco.add_coins(100)
@@ -946,6 +952,14 @@ func _test_economy() -> void:
 	poor.free()
 	restored.free()
 	reloaded.free()
+	# Put the player's save back exactly as it was before the suite ran.
+	if had_save:
+		var sf := FileAccess.open(save_path, FileAccess.WRITE)
+		if sf != null:
+			sf.store_string(saved_text)
+			sf.close()
+	elif FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
 
 func _test_track_meshes() -> void:
