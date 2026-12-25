@@ -39,8 +39,10 @@ func build(polylines: Array, markers: Array) -> void:
 	# session renders into 960x640 and must not lose its start button or
 	 # its margins to a pixel layout calibrated on a big monitor.
 	var vp := get_viewport().get_visible_rect().size
-	_mw = clampf(vp.x - 32.0, 640.0, MAP_W)
-	_mh = clampf(vp.y - 210.0, 360.0, MAP_H)
+	# Claim nearly all of the canvas: only the banner strip and the button
+	 # band are sacred; everything else belongs to the schematic.
+	_mw = clampf(vp.x - 24.0, 640.0, 1600.0)
+	_mh = clampf(vp.y - 150.0, 360.0, 640.0)
 	# Rebuilds replace everything: stale lines or dots would ghost through.
 	_lines_2d.clear()
 	_marks_2d.clear()
@@ -55,7 +57,7 @@ func build(polylines: Array, markers: Array) -> void:
 		_map = Control.new()
 		_map.custom_minimum_size = Vector2(MAP_W, MAP_H)
 		add_child(_map)
-	_place_centred(_map, 0.52)
+	_place_centred(_map, 0.49)
 	if not _map.draw.is_connected(_on_draw):
 		_map.draw.connect(_on_draw)
 
@@ -67,10 +69,13 @@ func build(polylines: Array, markers: Array) -> void:
 			mn = mn.min(v)
 			mx = mx.max(v)
 	var span := Vector2(maxf(mx.x - mn.x, 1.0), maxf(mx.y - mn.y, 1.0))
-	var sc := minf((_mw - MARGIN * 2.0) / span.x, (_mh - MARGIN * 2.0) / span.y)
-	# Tall networks (a long branch north) would leave side gaps under uniform
-	# scaling: stretch horizontally, capped so nothing ever looks squashed.
-	var stretch := clampf((_mw - MARGIN * 2.0) / maxf(span.x * sc, 1.0), 1.0, 2.8)
+	var scx := (_mw - MARGIN * 2.0) / maxf(span.x, 1.0)
+	var scy := (_mh - MARGIN * 2.0) / maxf(span.y, 1.0)
+	# Each axis takes all the space it can while staying within 2x of the
+	 # other's scale: fills the canvas without turning the net into taffy
+	 # (or, twice upon it, off the screen).
+	var sx := minf(scx, scy * 2.0)
+	var sy := minf(scy, scx * 2.0)
 	var centre := (mn + mx) * 0.5
 
 	for pl in polylines:
@@ -78,13 +83,13 @@ func build(polylines: Array, markers: Array) -> void:
 		var src: Array = pl.pts
 		var stride := 8 if src.size() > 200 else 1
 		for i in range(0, src.size(), stride):
-			pts2d.append(_project(src[i], mn, centre, sc, stretch))
+			pts2d.append(_project(src[i], mn, centre, sx, sy))
 		if bool(pl.closed) and pts2d.size() > 1:
 			pts2d.append(pts2d[0])
 		_lines_2d.append({"pts": pts2d, "closed": bool(pl.closed), "width": float(pl.get("width", 5.0))})
 
 	for m in markers:
-		var p2 := _project(m.pos, mn, centre, sc, stretch)
+		var p2 := _project(m.pos, mn, centre, sx, sy)
 		_marks_2d.append({
 			"p": p2,
 			"kind": String(m.get("kind", "station")),
@@ -359,9 +364,9 @@ func _process(delta: float) -> void:
 	_map.queue_redraw()
 
 
-func _project(p: Variant, mn: Vector2, centre: Vector2, sc: float, stretch: float = 1.0) -> Vector2:
+func _project(p: Variant, mn: Vector2, centre: Vector2, sx: float, sy: float) -> Vector2:
 	var v := Vector2(float((p as Vector3).x), float((p as Vector3).z))
-	return (v - centre) * Vector2(sc * stretch, sc) + Vector2(_mw, _mh) * 0.5
+	return (v - centre) * Vector2(sx, sy) + Vector2(_mw, _mh) * 0.5
 
 
 func _add_text(text: String, pos: Vector2, size: int, color: Color) -> void:
