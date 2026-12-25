@@ -188,7 +188,13 @@ static func attach_face(body: Node3D, power: String) -> void:
 	# clear of the surface. (Subtracting half the size here twice would float
 	# the whole face a body-length in front.)
 	var front_z := bb.position.z - 0.03 * s
-	var eye_y := bb.position.y + bb.size.y * (0.55 if power == "electric" else 0.62)
+	# Tall bodies (rockets!) need the face lower or it hovers off the top.
+	var eye_frac := 0.62
+	if power == "rocket":
+		eye_frac = 0.40
+	elif power == "electric":
+		eye_frac = 0.55
+	var eye_y := bb.position.y + bb.size.y * eye_frac
 	var eye_dx := bb.size.x * 0.20
 	var eye_r := 0.30 * s
 	var eye_squash := 0.7 if power == "diesel" else 1.0
