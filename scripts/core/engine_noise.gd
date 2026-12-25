@@ -31,8 +31,8 @@ var _hiss_db := -40.0
 var _pitch_tick := 0.0
 var _brake_prev := false
 var _hiss_env := -40.0
-const BRAKE_ONSET_DB := -6.0
-const BRAKE_SUSTAIN_DB := -18.0
+const BRAKE_ONSET_DB := -2.5
+const BRAKE_SUSTAIN_DB := -14.5
 
 
 func _ready() -> void:
@@ -59,7 +59,7 @@ func _process(delta: float) -> void:
 	if want and not _engaged:
 		_engaged = true
 		_pitch = 0.55          # the spin-up: a cold engine waking warm
-		_rumble_db = -30.0
+		_rumble_db = -26.5
 		if not _rumble.playing:
 			_rumble.play()
 	if not want and _engaged and _rumble.playing:
@@ -80,7 +80,7 @@ func _process(delta: float) -> void:
 	var k := clampf(6.0 * delta, 0.0, 1.0)
 	var t_pitch := lerpf(0.8, 1.55, _speed01) * (0.8 if _brake else 1.0)
 	var level := clampf(_throttle * 0.8 + _speed01 * 0.5, 0.0, 1.0)
-	var t_rumble := lerpf(-26.0, -5.0, level)
+	var t_rumble := lerpf(-22.5, -1.5, level)   # +3.5dB house lift (x1.5)
 	if _engaged:
 		# Pitch chases at 10Hz, not per frame: the resampler dislikes churn
 		# more than it dislikes a slightly slower glide.
