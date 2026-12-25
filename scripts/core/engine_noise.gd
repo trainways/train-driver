@@ -11,6 +11,7 @@ class_name EngineNoise
 
 
 const RATE := 48000   # meets most hardware; less resampling churn at the loop
+const TARGET_RMS := 0.30   # honest sustain before playback trim
 const RUMBLE_LOOP := 1.2      # seconds; the chug pulses lock to it
 const HISS_LOOP := 0.7
 
@@ -59,7 +60,7 @@ func _process(delta: float) -> void:
 	if want and not _engaged:
 		_engaged = true
 		_pitch = 0.55          # the spin-up: a cold engine waking warm
-		_rumble_db = -26.5
+		_rumble_db = -18.0
 		if not _rumble.playing:
 			_rumble.play()
 	if not want and _engaged and _rumble.playing:
@@ -80,7 +81,7 @@ func _process(delta: float) -> void:
 	var k := clampf(6.0 * delta, 0.0, 1.0)
 	var t_pitch := lerpf(0.8, 1.55, _speed01) * (0.8 if _brake else 1.0)
 	var level := clampf(_throttle * 0.8 + _speed01 * 0.5, 0.0, 1.0)
-	var t_rumble := lerpf(-22.5, -1.5, level)   # +3.5dB house lift (x1.5)
+	var t_rumble := lerpf(-14.0, -3.0, level)   # buffers carry their own mass now
 	if _engaged:
 		# Pitch chases at 10Hz, not per frame: the resampler dislikes churn
 		# more than it dislikes a slightly slower glide.
@@ -106,12 +107,28 @@ func _process(delta: float) -> void:
 
 func _build_looped(method: Callable, dur: float, seed_val: int) -> AudioStreamWAV:
 	var n := int(dur * RATE)
-	var bytes := PackedByteArray()
-	bytes.resize(n * 2)
+	# Generate as floats first: what ears judge is RMS, and these stacks carry
+	 # a crest of nearly 3x — peak-referenced levels read as silence with
+	 # body. Scale to an honest sustain, clipped by the peak ceiling.
+	var floats := PackedFloat32Array()
+	floats.resize(n)
+	var peak := 0.0
+	var sq_sum := 0.0
 	for i in range(n):
 		var t := float(i) / float(RATE)
 		var s := clampf(method.call(t, dur, seed_val), -1.0, 1.0)
-		bytes.encode_s16(i * 2, int(s * 32767.0))
+		floats[i] = s
+		peak = maxf(peak, absf(s))
+		sq_sum += s * s
+	var rms := sqrt(sq_sum / float(n)) if n > 0 else 0.0
+	var gain := 1.0
+	if rms > 1e-6:
+		gain = minf(TARGET_RMS / rms, 0.95 / maxf(peak, 1e-6))
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		bytes.encode_s16(i * 2, int(clampf(floats[i] * gain, -1.0, 1.0) * 32767.0))
+	print("[engine] loop ", method.get_method(), " rms=", snappedf(rms, 0.01), " peak=", snappedf(peak, 0.01), " gain=", snappedf(gain, 0.01))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = RATE
