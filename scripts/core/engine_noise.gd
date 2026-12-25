@@ -10,9 +10,9 @@ extends Node
 class_name EngineNoise
 
 
-const RATE := 22050
-const RUMBLE_LOOP := 1.6      # seconds; the chug pulses lock to it
-const HISS_LOOP := 0.9
+const RATE := 48000   # meets most hardware; less resampling churn at the loop
+const RUMBLE_LOOP := 1.2      # seconds; the chug pulses lock to it
+const HISS_LOOP := 0.7
 
 
 var _rumble: AudioStreamPlayer
@@ -28,6 +28,7 @@ var _engaged := false
 var _pitch := 0.8
 var _rumble_db := -40.0
 var _hiss_db := -40.0
+var _pitch_tick := 0.0
 
 
 func _ready() -> void:
@@ -65,8 +66,15 @@ func _process(delta: float) -> void:
 	var level := clampf(_throttle * 0.8 + _speed01 * 0.5, 0.0, 1.0)
 	var t_rumble := lerpf(-30.0, -9.0, level)
 	var t_hiss := -15.0 if (_brake and _speed01 > 0.06) else -40.0
+	if want and not _hiss.playing:
+		_hiss.play()          # the air-hiss layer was never started, silently
 	if _engaged:
-		_pitch = lerpf(_pitch, t_pitch, k)
+		# Pitch chases at 10Hz, not per frame: the resampler dislikes churn
+		# more than it dislikes a slightly slower glide.
+		_pitch_tick += delta
+		if _pitch_tick >= 0.1:
+			_pitch_tick = 0.0
+			_pitch = lerpf(_pitch, t_pitch, 0.6)
 		_rumble_db = lerpf(_rumble_db, t_rumble, k)
 		_hiss_db = lerpf(_hiss_db, t_hiss, clampf(k * 1.6, 0.0, 1.0))
 	else:
