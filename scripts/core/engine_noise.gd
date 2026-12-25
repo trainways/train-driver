@@ -29,6 +29,10 @@ var _pitch := 0.8
 var _rumble_db := -40.0
 var _hiss_db := -40.0
 var _pitch_tick := 0.0
+var _brake_prev := false
+var _hiss_env := -40.0
+const BRAKE_ONSET_DB := -6.0
+const BRAKE_SUSTAIN_DB := -18.0
 
 
 func _ready() -> void:
@@ -55,19 +59,28 @@ func _process(delta: float) -> void:
 	if want and not _engaged:
 		_engaged = true
 		_pitch = 0.55          # the spin-up: a cold engine waking warm
-		_rumble_db = -34.0
+		_rumble_db = -30.0
 		if not _rumble.playing:
 			_rumble.play()
 	if not want and _engaged and _rumble.playing:
 		_engaged = false
+	if want and not _hiss.playing:
+		_hiss.play()           # the air-hiss layer was never started, silently
+	# Air brakes speak with an attack: a shhhk on the lever, a breathy
+	# sustain while held, a soft sigh off. The old version faded in and
+	# read as silence with a rumour attached.
+	if _brake and not _brake_prev:
+		_hiss_env = BRAKE_ONSET_DB
+	elif _brake:
+		_hiss_env = lerpf(_hiss_env, BRAKE_SUSTAIN_DB, clampf(1.6 * delta, 0.0, 1.0))
+	else:
+		_hiss_env = lerpf(_hiss_env, -40.0, clampf(5.0 * delta, 0.0, 1.0))
+	_brake_prev = _brake
 	# Chase the pedals with a gentle exponential ease.
 	var k := clampf(6.0 * delta, 0.0, 1.0)
-	var t_pitch := lerpf(0.8, 1.55, _speed01) * (0.86 if _brake else 1.0)
+	var t_pitch := lerpf(0.8, 1.55, _speed01) * (0.8 if _brake else 1.0)
 	var level := clampf(_throttle * 0.8 + _speed01 * 0.5, 0.0, 1.0)
-	var t_rumble := lerpf(-30.0, -9.0, level)
-	var t_hiss := -15.0 if (_brake and _speed01 > 0.06) else -40.0
-	if want and not _hiss.playing:
-		_hiss.play()          # the air-hiss layer was never started, silently
+	var t_rumble := lerpf(-26.0, -5.0, level)
 	if _engaged:
 		# Pitch chases at 10Hz, not per frame: the resampler dislikes churn
 		# more than it dislikes a slightly slower glide.
@@ -76,12 +89,14 @@ func _process(delta: float) -> void:
 			_pitch_tick = 0.0
 			_pitch = lerpf(_pitch, t_pitch, 0.6)
 		_rumble_db = lerpf(_rumble_db, t_rumble, k)
-		_hiss_db = lerpf(_hiss_db, t_hiss, clampf(k * 1.6, 0.0, 1.0))
 	else:
 		_rumble_db = lerpf(_rumble_db, -40.0, clampf(0.12, 0.0, 1.0))
-		_hiss_db = -40.0
 		if _rumble_db < -36.0:
 			_rumble.stop()
+	_hiss_db = _hiss_env
+	# A slow airy shimmer keeps the sustained hiss alive without rattling.
+	if _brake:
+		_hiss_db += sin(float(Time.get_ticks_msec()) / 140.0) * 1.2
 	_rumble.pitch_scale = _pitch
 	_rumble.volume_db = _rumble_db
 	_hiss.volume_db = _hiss_db
