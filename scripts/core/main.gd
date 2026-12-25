@@ -1743,13 +1743,9 @@ func _compute_task_desc(stopped: StationLogic) -> Dictionary:
 	if _mode == "parked":
 		return {"kind": "yardservices", "label": "OPEN THE YARD", "icon": "yard"}
 	if _mode == "run":
-		if _route_id == "main":
-			var jahead := absf(LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length))
-			if jahead < float(rail_json.get("points_zone", 30.0)):
-				if not _points_toast_done:
-					_points_toast_done = true
-					hud.toast("Points ahead! Pick your road, then ease off to take them.", Color(1.0, 0.95, 0.6))
-				return {"kind": "points", "label": "POINTS → %s" % ("MINEHEAD" if _switch_aligned else "MAIN"), "icon": "points"}
+		# The station's own job comes first: Moor View Point and Ember Hall
+		# sit within the points zone, and the points pill must not swallow
+		# their task while the train is stopped there.
 		if stopped != null and not stopped.task_done:
 			var cfg: Dictionary = tasks_json.get(String(stopped.kind), {})
 			if not cfg.is_empty():
@@ -1764,6 +1760,13 @@ func _compute_task_desc(stopped: StationLogic) -> Dictionary:
 					"station": stopped,
 					"icon": String(stopped.kind),
 				}
+		if _route_id == "main":
+			var jahead := absf(LineCurve.wrapped_delta(train.sim.s, _junction_s, curve.length))
+			if jahead < float(rail_json.get("points_zone", 30.0)):
+				if not _points_toast_done:
+					_points_toast_done = true
+					hud.toast("Points ahead! Pick your road, then ease off to take them.", Color(1.0, 0.95, 0.6))
+				return {"kind": "points", "label": "POINTS → %s" % ("MINEHEAD" if _switch_aligned else "MAIN"), "icon": "points"}
 	return {}
 
 
