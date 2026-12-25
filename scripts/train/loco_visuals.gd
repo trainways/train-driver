@@ -84,6 +84,40 @@ static func build_steam_tank(body_color: Color) -> Node3D:
 	return root
 
 
+## A proper tender-less tank steam engine: boiler, smokebox, dome, cab,
+## wheels — the whole toy-train silhouette in a few hundred triangles.
+static func build_steam(body_color: Color) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SteamBody"
+	var dark := Color(0.16, 0.16, 0.18)
+	var steel := Color(0.55, 0.57, 0.6)
+	var gold := Color(0.95, 0.78, 0.25)
+	_box(root, Vector3(1.9, 0.3, 4.6), Vector3(0, 0.3, 0), dark, "Footplate")
+	_cyl(root, 0.62, 0.62, 2.8, Vector3(0, 1.05, -0.5), body_color, "Boiler", Vector3(PR_PI_2, 0, 0))
+	_cyl(root, 0.66, 0.66, 0.3, Vector3(0, 1.05, -1.9), steel, "Smokebox", Vector3(PR_PI_2, 0, 0))
+	_cyl(root, 0.16, 0.2, 0.7, Vector3(0, 1.95, -1.7), dark, "Chimney")
+	var dome := MeshInstance3D.new()
+	var dm := SphereMesh.new()
+	dm.radius = 0.24
+	dm.height = 0.3
+	dome.mesh = dm
+	dome.position = Vector3(0, 1.72, -0.7)
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = gold
+	dmat.roughness = 0.5
+	dome.material_override = dmat
+	dome.name = "Dome"
+	root.add_child(dome)
+	_box(root, Vector3(1.7, 1.3, 1.5), Vector3(0, 1.15, 1.5), body_color, "Cab")
+	_box(root, Vector3(1.76, 0.5, 1.56), Vector3(0, 1.45, 1.5), Color(0.55, 0.78, 0.88), "CabWindows")
+	_box(root, Vector3(1.84, 0.14, 1.7), Vector3(0, 1.86, 1.5), dark, "CabRoof")
+	_box(root, Vector3(2.0, 0.3, 0.2), Vector3(0, 0.55, -2.3), body_color, "BufferBeam")
+	for wx in [-0.85, 0.85]:
+		for wz in [-1.3, -0.2, 1.0]:
+			_cyl(root, 0.34, 0.34, 0.14, Vector3(wx, 0.42, wz), dark, "Wheel", Vector3(0, 0, PR_PI_2))
+	return root
+
+
 static func build_rocket(body_color: Color) -> Node3D:
 	var root := Node3D.new()
 	root.name = "RocketExpress"
@@ -166,7 +200,7 @@ static func build_body(def: Dictionary) -> Node3D:
 				"electric":
 					body = build_electric(base_color(def))
 				_:
-					body = build_electric(base_color(def))
+					body = build_steam(base_color(def))
 	ModelUtil.fit_and_place(body, float(def.get("fit_length", 5.0)), 0.0)
 	attach_face(body, String(def.get("power", "steam")))
 	return body

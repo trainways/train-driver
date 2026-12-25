@@ -4,7 +4,6 @@
       "id": "puffer",
       "name": "Puffer",
       "description": "A cheerful little steam engine who puffs happily along the line.",
-      "model": "res://assets/models/train_steam/model.glb",
       "model_rot_y": -1.5707963,
       "fit_length": 5.4,
       "chimney_offset": [
@@ -25,7 +24,6 @@
       "id": "rosie",
       "name": "Rosie",
       "description": "Rosie the pink diesel \u2014 quick, clever and proud of it.",
-      "model": "",
       "model_rot_y": 1.5707963,
       "fit_length": 5.0,
       "steam": false,
@@ -86,7 +84,6 @@
       "id": "rocket",
       "name": "Comet",
       "description": "The purple rocket express. Blisteringly fast, gently silly.",
-      "model": "",
       "power": "rocket",
       "model_rot_y": 0.0,
       "fit_length": 5.2,

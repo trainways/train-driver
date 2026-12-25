@@ -76,6 +76,7 @@ var _cele_idx := 0
 var _splash: SplashScreen = null
 var _fps_probe := 0.0
 var _finale_shown := false
+var _engine_noise: EngineNoise = null
 var _remote_mode := false
 var _rng := RandomNumberGenerator.new()
 var _btn_gas := false
@@ -370,15 +371,18 @@ func _build_scenery() -> void:
 	# never on the railway.
 	for b in line_json.get("buildings", []):
 		var model_name := String(b.get("model", ""))
-		var path := ModelUtil.resolve_model(model_name)
 		var st_meta := _station_meta_by_id(String(b.get("station", "")))
-		if st_meta.is_empty() or not ResourceLoader.exists(path):
+		if st_meta.is_empty():
 			continue
-		var packed: PackedScene = load(path)
-		if packed == null:
+		var inst: Node3D = null
+		if ProxyProps.has(model_name):
+			inst = ProxyProps.build(model_name, 3)
+		else:
+			inst = _load_model(model_name)
+			if inst != null:
+				ModelUtil.fit_and_place(inst, float(BUILDING_FIT.get(model_name, 6.0)), float(b.get("rot_offset", 0.0)))
+		if inst == null:
 			continue
-		var inst := packed.instantiate() as Node3D
-		ModelUtil.fit_and_place(inst, float(BUILDING_FIT.get(model_name, 6.0)), float(b.get("rot_offset", 0.0)))
 		var b_curve: LineCurve = st_meta.get("curve", curve)
 		var fr := b_curve.frame_at(float(st_meta.s_stop) + float(b.get("along", 0.0)))
 		var side := float(b.get("side", _station_side.get(String(b.get("station", "")), 1)))
@@ -394,14 +398,15 @@ func _build_scenery() -> void:
 	# Landmark extras: parked exhibits and footbridge arches over the line.
 	for e in line_json.get("extras", []):
 		var ex_name := String(e.get("model", ""))
-		var ex_path := ModelUtil.resolve_model(ex_name)
-		if not ResourceLoader.exists(ex_path):
+		var ex_inst: Node3D = null
+		if ProxyProps.has(ex_name):
+			ex_inst = ProxyProps.build(ex_name, 5)
+		else:
+			ex_inst = _load_model(ex_name)
+			if ex_inst != null:
+				ModelUtil.fit_and_place(ex_inst, float(e.get("fit", 5.0)), float(e.get("rot_offset", 0.0)))
+		if ex_inst == null:
 			continue
-		var ex_packed: PackedScene = load(ex_path)
-		if ex_packed == null:
-			continue
-		var ex_inst := ex_packed.instantiate() as Node3D
-		ModelUtil.fit_and_place(ex_inst, float(e.get("fit", 5.0)), float(e.get("rot_offset", 0.0)))
 		var ex_meta := _station_meta_by_id(String(e.get("station", "")))
 		if ex_meta.is_empty():
 			continue
@@ -521,7 +526,9 @@ func _build_scenery() -> void:
 				pass
 
 	# Repetition is MultiMesh territory: every tree/rock/flower/lamp/post on
-	# the island costs ONE draw call each, however many stand.
+	# the island costs ONE draw call each, however many stand. Sources are the
+	# PROVIDED prop models, folded once into single meshes so library art and
+	# the software renderer's budget agree.
 	_mm_batch("Trees", FarmProps.tree_mesh(), tree_xforms, Color(0.30, 0.60, 0.28))
 	_mm_batch("Rocks", FarmProps.rock_mesh(), rock_xforms, Color(0.52, 0.53, 0.56))
 	_mm_batch("Flowers", FarmProps.flower_mesh(), flower_xforms, Color(0.95, 0.45, 0.55))
@@ -604,6 +611,17 @@ func _mm_batch(node_name: String, src: Mesh, xforms: Array, color: Color) -> voi
 	mat.roughness = 1.0
 	mmi.material_override = mat
 	add_child(mmi)
+
+
+## Load any library model that survives the budget (light scans only).
+func _load_model(short_name: String) -> Node3D:
+	var path := ModelUtil.resolve_model(short_name)
+	if not ResourceLoader.exists(path):
+		return null
+	var packed: PackedScene = load(path)
+	if packed == null:
+		return null
+	return packed.instantiate() as Node3D
 
 
 ## Rivers cut across the line where the data says so; Moss Bridge finally
@@ -1463,6 +1481,10 @@ func _build_ui() -> void:
 	audio.name = "Audio"
 	add_child(audio)
 
+	_engine_noise = EngineNoise.new()
+	_engine_noise.name = "EngineNoise"
+	add_child(_engine_noise)
+
 
 func _process(delta: float) -> void:
 	var d := minf(delta, 0.05)
@@ -1478,6 +1500,9 @@ func _process(delta: float) -> void:
 	train.set_gas(gas and not brake)
 	train.set_brake(brake)
 	train.step(d)
+	if _engine_noise != null:
+		var speed01 := clampf(train.sim.kmh() / 60.0, 0.0, 1.0)
+		_engine_noise.set_intent(1.0 if gas else 0.0, brake, speed01, not cinematic)
 	_tick_rail(d)
 	_tick_crew(d)
 	_tick_world_fx(d)

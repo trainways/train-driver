@@ -1,0 +1,133 @@
+## engine_noise.gd — the engine's voice under everything.
+##
+## White-noise-style rumble rendered once at startup into loopable WAVs
+## (periodic by construction: sums of integer-cycle components with random
+## phases, so the loop point is mathematically seamless). The rumble breathes
+## with throttle and speed — pitch and level chase the pedals — and stepping
+## on the brake drops the rumble a step while an air-hiss fades in. Powering
+## on from silence spins the whole thing up like a real boiler waking.
+extends Node
+class_name EngineNoise
+
+
+const RATE := 22050
+const RUMBLE_LOOP := 1.6      # seconds; the chug pulses lock to it
+const HISS_LOOP := 0.9
+
+
+var _rumble: AudioStreamPlayer
+var _hiss: AudioStreamPlayer
+
+# Intent, pushed by Main each frame; this node owns the smoothing.
+var _throttle := 0.0
+var _speed01 := 0.0
+var _brake := false
+var _live := false
+
+var _engaged := false
+var _pitch := 0.8
+var _rumble_db := -40.0
+var _hiss_db := -40.0
+
+
+func _ready() -> void:
+	_rumble = AudioStreamPlayer.new()
+	_rumble.stream = _build_looped(_render_rumble, RUMBLE_LOOP, 7)
+	_rumble.volume_db = -40.0
+	add_child(_rumble)
+	_hiss = AudioStreamPlayer.new()
+	_hiss.stream = _build_looped(_render_hiss, HISS_LOOP, 9)
+	_hiss.volume_db = -40.0
+	add_child(_hiss)
+
+
+## Throttle 0..1, brake held, speed 0..1, railway alive (outside cinematics).
+func set_intent(throttle: float, brake: bool, speed01: float, live: bool) -> void:
+	_throttle = throttle
+	_brake = brake
+	_speed01 = clampf(speed01, 0.0, 1.0)
+	_live = live
+
+
+func _process(delta: float) -> void:
+	var want := _live and (_throttle > 0.05 or _speed01 > 0.02)
+	if want and not _engaged:
+		_engaged = true
+		_pitch = 0.55          # the spin-up: a cold engine waking warm
+		_rumble_db = -34.0
+		if not _rumble.playing:
+			_rumble.play()
+	if not want and _engaged and _rumble.playing:
+		_engaged = false
+	# Chase the pedals with a gentle exponential ease.
+	var k := clampf(6.0 * delta, 0.0, 1.0)
+	var t_pitch := lerpf(0.8, 1.55, _speed01) * (0.86 if _brake else 1.0)
+	var level := clampf(_throttle * 0.8 + _speed01 * 0.5, 0.0, 1.0)
+	var t_rumble := lerpf(-30.0, -9.0, level)
+	var t_hiss := -15.0 if (_brake and _speed01 > 0.06) else -40.0
+	if _engaged:
+		_pitch = lerpf(_pitch, t_pitch, k)
+		_rumble_db = lerpf(_rumble_db, t_rumble, k)
+		_hiss_db = lerpf(_hiss_db, t_hiss, clampf(k * 1.6, 0.0, 1.0))
+	else:
+		_rumble_db = lerpf(_rumble_db, -40.0, clampf(0.12, 0.0, 1.0))
+		_hiss_db = -40.0
+		if _rumble_db < -36.0:
+			_rumble.stop()
+	_rumble.pitch_scale = _pitch
+	_rumble.volume_db = _rumble_db
+	_hiss.volume_db = _hiss_db
+
+
+# ---- rendering -------------------------------------------------------------
+
+func _build_looped(method: Callable, dur: float, seed_val: int) -> AudioStreamWAV:
+	var n := int(dur * RATE)
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		var t := float(i) / float(RATE)
+		var s := clampf(method.call(t, dur, seed_val), -1.0, 1.0)
+		bytes.encode_s16(i * 2, int(s * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.stereo = false
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = n
+	w.data = bytes
+	return w
+
+
+## Boiler rumble: harmonic-stack "filtered noise" plus a chug pulse train
+## locked to the loop. Integer cycle counts make tail meet head exactly.
+static func _render_rumble(t: float, dur: float, seed_val: int) -> float:
+	var f0 := 1.0 / dur
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var s := 0.0
+	for k in range(3, 41):
+		var amp := 1.0 / pow(float(k), 0.85)
+		s += sin(TAU * f0 * float(k) * t + rng.randf() * TAU) * amp
+	s /= 5.0
+	var pulses := 14
+	var p := fposmod(t * float(pulses) / dur, 1.0)
+	var env := exp(-p * 16.0)
+	# Integer cycles per loop keep the thump phase-locked to the seam.
+	var thump := sin(TAU * (83.0 / dur) * t) * env * 0.35
+	return (s * 0.8 + thump) * (0.6 + 0.4 * env)
+
+
+## Air brakes: bright periodic noise well above the rumble band, with a slow
+## release wobble that is also integer-locked (seamless loop guaranteed).
+static func _render_hiss(t: float, dur: float, seed_val: int) -> float:
+	var f0 := 1.0 / dur
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val + 101
+	var s := 0.0
+	for k in range(700, 2400, 37):
+		var amp := 1.0 / pow(float(k) / 300.0, 1.2)
+		s += sin(TAU * f0 * float(k) * t + rng.randf() * TAU) * amp
+	var wob := 0.8 + 0.2 * sin(TAU * f0 * 3.0 * t)
+	return s / 5.0 * wob

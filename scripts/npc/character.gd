@@ -124,6 +124,12 @@ func _build_visual(def: Dictionary) -> void:
 ## for their own creature while keeping bubbles and flags.
 func _build_figure(_def: Dictionary) -> void:
 	var model_name := String(_def.get("model", "npc_villager"))
+	if ProxyProps.has(model_name):
+		# The scan of a villager weighs more than a million triangles;
+		# the toy-twin carries the same charm at a kid-safe budget.
+		_model = ProxyProps.build(model_name, hash(char_id))
+		add_child(_model)
+		return
 	var path := ModelUtil.resolve_model(model_name)
 	if ResourceLoader.exists(path):
 		var packed: PackedScene = load(path)

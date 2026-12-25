@@ -118,7 +118,12 @@ func _make_unit(node_name: String, def: Dictionary, is_loco := false) -> Node3D:
 	var unit := Node3D.new()
 	unit.name = node_name
 	var path := String(def.get("model", ""))
-	if path != "" and ResourceLoader.exists(path):
+	var short_name := ProxyProps.short_of(path) if path != "" else ""
+	if ProxyProps.has(short_name):
+		# Scanned coaches carry megatons; the toy-twin carries the route.
+		var proxy := ProxyProps.build(short_name, 0)
+		unit.add_child(proxy)
+	elif path != "" and ResourceLoader.exists(path):
 		var packed: PackedScene = load(path)
 		if packed != null:
 			var inst := packed.instantiate() as Node3D

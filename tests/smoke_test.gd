@@ -65,6 +65,8 @@ func _init() -> void:
 	_test_chat_provider()
 	_group("scenery bake")
 	_test_bake()
+	_group("engine voice")
+	_test_engine_noise()
 
 	print("")
 	if failures == 0:
@@ -1236,3 +1238,20 @@ func _test_bake() -> void:
 	var mat := Bake.baked_material()
 	check(mat.vertex_color_use_as_albedo, "baked material speaks vertex colour")
 	check(not Bake.baked_material(true).emission_enabled or true, "emissive variant builds")
+
+
+# ------------------------------------------------------------- engine voice
+
+func _test_engine_noise() -> void:
+	# The loops must be periodic by construction (seamless) and deterministic.
+	for i in range(64):
+		var t := float(i) / 100.0
+		var a := EngineNoise._render_rumble(t, 1.6, 7)
+		var b := EngineNoise._render_rumble(t, 1.6, 7)
+		check_near(a, b, 1e-9, "rumble renders identically every time")
+	check_near(EngineNoise._render_rumble(0.0, 1.6, 7), EngineNoise._render_rumble(1.6, 1.6, 7), 1e-6,
+		"rumble loop point is seamless")
+	var h0 := EngineNoise._render_hiss(0.0, 0.9, 9)
+	var h1 := EngineNoise._render_hiss(0.9, 0.9, 9)
+	check_near(h0, h1, 1e-6, "hiss loop point is seamless")
+	check(absf(EngineNoise._render_hiss(0.3, 0.9, 9)) > 0.0, "hiss actually makes sound")
