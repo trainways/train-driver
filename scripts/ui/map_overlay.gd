@@ -15,8 +15,8 @@ func _ready() -> void:
 	visible = false
 
 
-const MAP_W := 1080.0
-const MAP_H := 460.0
+const MAP_W := 1240.0
+const MAP_H := 500.0
 const MARGIN := 84.0
 
 var _dim: ColorRect
@@ -25,6 +25,8 @@ var _begin_btn: Button
 var _lines_2d: Array = []       # [{pts: PackedVector2Array, closed: bool, width: float}]
 var _marks_2d: Array = []     # [{p: Vector2, kind: String, color: Color, label: String}]
 var _goal_2d := Vector2.INF
+var _mw := MAP_W
+var _mh := MAP_H
 var _text_labels: Array = []
 var _t := 0.0
 
@@ -33,6 +35,12 @@ var _t := 0.0
 ## route. markers: [{pos: Vector3, kind: String, color: Color, label: String, goal: bool}]
 func build(polylines: Array, markers: Array) -> void:
 	layer = 30
+	# Size the schematic to whatever canvas we actually have: a remote
+	# session renders into 960x640 and must not lose its start button or
+	 # its margins to a pixel layout calibrated on a big monitor.
+	var vp := get_viewport().get_visible_rect().size
+	_mw = clampf(vp.x - 32.0, 640.0, MAP_W)
+	_mh = clampf(vp.y - 210.0, 360.0, MAP_H)
 	# Rebuilds replace everything: stale lines or dots would ghost through.
 	_lines_2d.clear()
 	_marks_2d.clear()
@@ -47,7 +55,7 @@ func build(polylines: Array, markers: Array) -> void:
 		_map = Control.new()
 		_map.custom_minimum_size = Vector2(MAP_W, MAP_H)
 		add_child(_map)
-	_place_centred(_map, 0.50)
+	_place_centred(_map, 0.52)
 	if not _map.draw.is_connected(_on_draw):
 		_map.draw.connect(_on_draw)
 
@@ -59,10 +67,10 @@ func build(polylines: Array, markers: Array) -> void:
 			mn = mn.min(v)
 			mx = mx.max(v)
 	var span := Vector2(maxf(mx.x - mn.x, 1.0), maxf(mx.y - mn.y, 1.0))
-	var sc := minf((MAP_W - MARGIN * 2.0) / span.x, (MAP_H - MARGIN * 2.0) / span.y)
+	var sc := minf((_mw - MARGIN * 2.0) / span.x, (_mh - MARGIN * 2.0) / span.y)
 	# Tall networks (a long branch north) would leave side gaps under uniform
 	# scaling: stretch horizontally, capped so nothing ever looks squashed.
-	var stretch := clampf((MAP_W - MARGIN * 2.0) / maxf(span.x * sc, 1.0), 1.0, 2.2)
+	var stretch := clampf((_mw - MARGIN * 2.0) / maxf(span.x * sc, 1.0), 1.0, 2.8)
 	var centre := (mn + mx) * 0.5
 
 	for pl in polylines:
@@ -105,10 +113,12 @@ func build(polylines: Array, markers: Array) -> void:
 		add_child(_begin_btn)
 		_begin_btn.anchor_left = 0.5
 		_begin_btn.anchor_right = 0.5
+		_begin_btn.anchor_top = 0.88
+		_begin_btn.anchor_bottom = 0.97
 		_begin_btn.offset_left = -210.0
 		_begin_btn.offset_right = 210.0
-		_begin_btn.offset_top = 700.0
-		_begin_btn.offset_bottom = 792.0
+		_begin_btn.offset_top = 0.0
+		_begin_btn.offset_bottom = 0.0
 
 	# Hover + click: rings on the schematic, a story card for the chosen dot.
 	if not _map.gui_input.is_connected(_on_map_gui):
@@ -242,6 +252,9 @@ const LABEL_DIRS := [
 	Vector2(15, -9), Vector2(15, 11), Vector2(-15, -9), Vector2(-15, 11),
 	Vector2(0, -28), Vector2(0, 32), Vector2(26, -20), Vector2(-26, -20),
 	Vector2(26, 22), Vector2(-26, 22), Vector2(0, -46), Vector2(0, 50),
+	Vector2(44, -14), Vector2(-44, -14), Vector2(44, 16), Vector2(-44, 16),
+	Vector2(10, -62), Vector2(-10, -62), Vector2(10, 64), Vector2(-10, 64),
+	Vector2(60, -40), Vector2(-60, -40), Vector2(60, 42), Vector2(-60, 42),
 ]
 
 
@@ -274,6 +287,46 @@ func _layout_labels() -> void:
 			chosen = Vector2(14, 12 + float(placed.size()) * 6.0)
 			placed.append(Rect2(base + chosen - Vector2(0, h * 0.5), Vector2(w, h)))
 		m["loff"] = chosen
+	_relax(_marks_2d)
+
+
+## A few gentle passes nudging any still-touching labels apart, clamped to
+## the schematic: crowded networks stay legible instead of stacking soup.
+func _relax(marks: Array) -> void:
+	for pass_i in range(8):
+		var moved := false
+		for i in range(marks.size()):
+			var mi: Dictionary = marks[i]
+			if String(mi.kind) != "station" or String(mi.label) == "":
+				continue
+			for j in range(i + 1, marks.size()):
+				var mj: Dictionary = marks[j]
+				if String(mj.kind) != "station" or String(mj.label) == "":
+					continue
+				var ri := _label_rect(mi)
+				var rj := _label_rect(mj)
+				if not ri.intersects(rj):
+					continue
+				var push := rj.get_center() - ri.get_center()
+				if push.length_squared() < 1.0:
+					push = Vector2(0, 10)
+				push = push.limit_length(16.0) * 0.5
+				mi["loff"] = _clamp_off((mi["loff"] as Vector2) - push)
+				mj["loff"] = _clamp_off((mj["loff"] as Vector2) + push)
+				moved = true
+		if not moved:
+			return
+
+
+func _label_rect(m: Dictionary) -> Rect2:
+	var w := 8.6 * String(m.label).length() + 10.0
+	var off: Vector2 = m.get("loff", Vector2(15, -9))
+	return Rect2((m.p as Vector2) + off - Vector2(0, 10.0), Vector2(w, 20.0))
+
+
+func _clamp_off(off: Vector2) -> Vector2:
+	return Vector2(clampf(off.x, -_mw * 0.5 + 12.0, _mw * 0.5 - 12.0),
+		clampf(off.y, -_mh * 0.5 + 12.0, _mh * 0.5 - 12.0))
 
 
 func show_briefing(number: int, total: int, brief: String) -> void:
@@ -308,7 +361,7 @@ func _process(delta: float) -> void:
 
 func _project(p: Variant, mn: Vector2, centre: Vector2, sc: float, stretch: float = 1.0) -> Vector2:
 	var v := Vector2(float((p as Vector3).x), float((p as Vector3).z))
-	return (v - centre) * Vector2(sc * stretch, sc) + Vector2(MAP_W, MAP_H) * 0.5
+	return (v - centre) * Vector2(sc * stretch, sc) + Vector2(_mw, _mh) * 0.5
 
 
 func _add_text(text: String, pos: Vector2, size: int, color: Color) -> void:
@@ -343,10 +396,10 @@ func _place_centred(c: Control, anchor_y: float) -> void:
 	c.anchor_right = 0.5
 	c.anchor_top = anchor_y
 	c.anchor_bottom = anchor_y
-	c.offset_left = -MAP_W * 0.5
-	c.offset_right = MAP_W * 0.5
-	c.offset_top = -MAP_H * 0.5
-	c.offset_bottom = MAP_H * 0.5
+	c.offset_left = -_mw * 0.5
+	c.offset_right = _mw * 0.5
+	c.offset_top = -_mh * 0.5
+	c.offset_bottom = _mh * 0.5
 
 
 func _on_draw() -> void:

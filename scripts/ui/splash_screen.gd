@@ -27,8 +27,9 @@ func play() -> void:
 		visible = false
 		_root.mouse_filter = Control.MOUSE_FILTER_IGNORE)
 	# The pixel train parades while we're here.
+	var vw := get_viewport().get_visible_rect().size.x
 	var ttw := create_tween().set_loops(1)
-	ttw.tween_property(_train_icon_rect(), "position:x", 900.0, HOLD + FADE) \
+	ttw.tween_property(_train_icon_rect(), "position:x", vw + 60.0, HOLD + FADE) \
 		.set_trans(Tween.TRANS_LINEAR).set_ease(Tween.EASE_IN_OUT)
 
 
@@ -130,7 +131,10 @@ func _build() -> void:
 	parade.texture = _train_texture()
 	parade.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	parade.custom_minimum_size = Vector2(300, 120)
-	parade.position = Vector2(-320.0, 640.0)
+	parade.anchor_top = 0.70
+	parade.anchor_bottom = 0.86
+	parade.offset_right = 300.0
+	parade.position = Vector2(-320.0, 0.0)
 	_root.add_child(parade)
 
 
