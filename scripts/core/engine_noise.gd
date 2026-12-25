@@ -111,12 +111,14 @@ static func _render_rumble(t: float, dur: float, seed_val: int) -> float:
 		var amp := 1.0 / pow(float(k), 0.85)
 		s += sin(TAU * f0 * float(k) * t + rng.randf() * TAU) * amp
 	s /= 5.0
-	var pulses := 14
+	var pulses := 9
 	var p := fposmod(t * float(pulses) / dur, 1.0)
-	var env := exp(-p * 16.0)
+	# A squared-sine bell, not an exponential snap: the old attack was a
+	 # percussive click every beat and read as staccato rather than steam.
+	var env := pow(sin(PI * p), 2.0)
 	# Integer cycles per loop keep the thump phase-locked to the seam.
-	var thump := sin(TAU * (83.0 / dur) * t) * env * 0.35
-	return (s * 0.8 + thump) * (0.6 + 0.4 * env)
+	var thump := sin(TAU * (45.0 / dur) * t) * env * 0.25
+	return (s * 0.9 + thump) * (0.85 + 0.15 * env)
 
 
 ## Air brakes: bright periodic noise well above the rumble band, with a slow
