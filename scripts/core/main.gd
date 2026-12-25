@@ -75,6 +75,7 @@ var _playtest: PlaytestMenu = null
 var _cele_idx := 0
 var _splash: SplashScreen = null
 var _fps_probe := 0.0
+var _finale_shown := false
 var _remote_mode := false
 var _rng := RandomNumberGenerator.new()
 var _btn_gas := false
@@ -164,6 +165,8 @@ func _ready() -> void:
 	_splash.name = "Splash"
 	add_child(_splash)
 	_splash.play()
+	if OS.has_environment("MINITRAINS_SHOW_FINALE"):
+		_show_finale.call_deferred()
 	if OS.has_environment("MINITRAINS_DUMP_FOLK"):
 		_dump_folk.call_deferred()
 	if OS.has_environment("MINITRAINS_DUMP_TRACK"):
@@ -989,7 +992,7 @@ func _park_at_terminus() -> void:
 				_show_briefing()
 			else:
 				hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))
-				_record_run()
+				_show_finale()
 
 
 func _turntable_depart() -> void:
@@ -1007,12 +1010,30 @@ func _turntable_depart() -> void:
 
 ## ---- leaderboard: the Yard chalkboard -------------------------------------
 
-func _record_run() -> void:
+func _record_run() -> bool:
 	var made := economy.add_record(scoring.score, economy.coins, scoring.rank_name())
 	_refresh_yard_board()
 	if made:
 		hud.toast("Your run is on the Yard board!", Color(1.0, 0.9, 0.4))
 		audio.play("chime")
+	return made
+
+
+## The warm landing: one card summarising the whole campaign, once per boot.
+func _show_finale() -> void:
+	if _finale_shown:
+		return
+	_finale_shown = true
+	var made := _record_run()
+	var stats := {
+		"lines": [
+			"Rank reached: %s" % scoring.rank_name(),
+			"Score: %d pts   ·   Coins: %d" % [scoring.score, economy.coins],
+			"The Yard board: %s" % ("a new best!" if made else "your mark is chalked."),
+		],
+	}
+	hud.show_finale(stats)
+	audio.play("victory")
 
 
 func _refresh_yard_board() -> void:
@@ -1712,7 +1733,7 @@ func _handle_station_event(ev: Dictionary) -> void:
 				hud.toast("Mission complete! +25 pts", Color(1.0, 0.9, 0.4))
 				if campaign.done():
 					hud.toast("Every run complete — the whole line is yours!", Color(1.0, 0.85, 0.35))
-					_record_run()
+					_show_finale()
 				else:
 					_show_briefing()
 			_check_rank()

@@ -793,6 +793,95 @@ func set_modal(open: bool) -> void:
 		tween.tween_callback(func() -> void: _overlay.visible = false)
 
 
+## ---- finale: the line is complete ------------------------------------------
+
+var _finale_panel: PanelContainer = null
+var _finale_layer: CanvasLayer = null
+
+
+## One proud card when all five missions land: who they became, what it
+## earned, and where the Yard chalkboard remembers it. Temporary by choice —
+## a game for small hands should end warm, not mid-sentence.
+func show_finale(stats: Dictionary) -> void:
+	if _finale_layer == null:
+		_finale_layer = CanvasLayer.new()
+		_finale_layer.layer = 70   # above intros, briefings and benches alike
+		add_child(_finale_layer)
+	if _finale_panel == null:
+		_finale_panel = PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.1, 0.12, 0.16, 0.96)
+		sb.corner_radius_top_left = 22
+		sb.corner_radius_top_right = 22
+		sb.corner_radius_bottom_left = 22
+		sb.corner_radius_bottom_right = 22
+		sb.border_width_bottom = 6
+		sb.border_color = Color(1.0, 0.82, 0.3)
+		sb.content_margin_left = 34.0
+		sb.content_margin_right = 34.0
+		sb.content_margin_top = 24.0
+		sb.content_margin_bottom = 24.0
+		_finale_panel.add_theme_stylebox_override("panel", sb)
+		_finale_layer.add_child(_finale_panel)
+		_finale_panel.anchor_left = 0.5
+		_finale_panel.anchor_right = 0.5
+		_finale_panel.anchor_top = 0.5
+		_finale_panel.anchor_bottom = 0.5
+		_finale_panel.offset_left = -330.0
+		_finale_panel.offset_right = 330.0
+		_finale_panel.offset_top = -230.0
+		_finale_panel.offset_bottom = 230.0
+	_finale_panel.visible = true
+	for ch in _finale_panel.get_children():
+		ch.queue_free()
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 10)
+	_finale_panel.add_child(box)
+	var title := Label.new()
+	title.text = "THE LINE IS COMPLETE!"
+	title.add_theme_font_size_override("font_size", 44)
+	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.4))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var sub := Label.new()
+	sub.text = String(stats.get("sub", "Every mission, every friend, every stop."))
+	sub.add_theme_font_size_override("font_size", 22)
+	sub.add_theme_color_override("font_color", Color(0.85, 0.9, 0.96))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(sub)
+	for line in stats.get("lines", []):
+		var l := Label.new()
+		l.text = String(line)
+		l.add_theme_font_size_override("font_size", 26)
+		l.add_theme_color_override("font_color", Color(0.95, 0.95, 0.9))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(l)
+	var btn := Button.new()
+	btn.text = "KEEP RUNNING"
+	btn.custom_minimum_size = Vector2(320, 74)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 28)
+	var bb := StyleBoxFlat.new()
+	bb.bg_color = BTN_GREEN
+	bb.corner_radius_top_left = 18
+	bb.corner_radius_top_right = 18
+	bb.corner_radius_bottom_left = 18
+	bb.corner_radius_bottom_right = 18
+	btn.add_theme_stylebox_override("normal", bb)
+	btn.pressed.connect(func() -> void:
+		if _finale_panel != null:
+			_finale_panel.visible = false)
+	box.add_child(btn)
+	_finale_panel.pivot_offset = Vector2(330.0, 230.0)
+	_finale_panel.scale = Vector2(0.6, 0.6)
+	_finale_panel.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(_finale_panel, "modulate:a", 1.0, 0.25)
+	tw.parallel().tween_property(_finale_panel, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
 func set_hint(text: String) -> void:
 	_hint_label.text = text
 	_hint_panel.visible = text != ""
