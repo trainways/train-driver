@@ -2309,6 +2309,13 @@ func _pt_visit_station(sid: String) -> void:
 
 
 func _pt_visit_kind(kind: String) -> void:
+	# Prefer the campaign's current goal when it is this kind of stop, so the
+	# bench can walk the mission chain (e.g. ENJOY THE VIEW -> Moor View Point).
+	var goal := campaign.current_goal()
+	var gmeta := _station_meta_by_id(goal)
+	if not gmeta.is_empty() and String(gmeta.get("kind", "")) == kind:
+		_pt_visit_station(goal)
+		return
 	for st in _stations:
 		if String(st.meta.kind) == kind:
 			_pt_visit_station(String(st.meta.id))
