@@ -99,9 +99,19 @@ func _make_contract() -> Dictionary:
 	var kind := String(kinds[_rng.randi_range(0, kinds.size() - 1)])
 	if kind != "passengers" and kind != "cargo":
 		kind = "passengers"
+	# Only offer runs that can actually be completed: cargo must go to a stop
+	# that accepts deliveries (network sinks), people to a stop where they
+	# can alight (passenger stops). Main passes both flags per station; the
+	# Places fallbacks keep older callers/tests working.
 	var pool: Array = []
 	for st in _stations:
-		if (kind == "cargo") == Places.receives_cargo(String(st.get("kind", ""))):
+		var st_kind := String(st.get("kind", ""))
+		var fits := false
+		if kind == "cargo":
+			fits = bool(st.get("cargo_sink", Places.receives_cargo(st_kind)))
+		else:
+			fits = bool(st.get("takes_pax", Places.takes_passengers(st_kind)))
+		if fits:
 			pool.append(st)
 	if pool.is_empty():
 		pool = _stations

@@ -437,6 +437,49 @@ func _test_missions() -> void:
 	mt2.choose(1)
 	var wrong := "bramley" if String(mt2.active.station) != "bramley" else "central"
 	check(mt2.on_delivery(wrong, 3, 0) == null, "wrong-station deliveries ignored")
+	# Contract pools must only contain stops that can actually pay out:
+	# people to passenger stops, crates to network cargo sinks (never a quarry).
+	var real_stations := [
+		{"id": "central", "name": "Puffington Central", "kind": "passenger", "takes_pax": true, "cargo_sink": true},
+		{"id": "granite", "name": "Granite Head", "kind": "quarry", "takes_pax": false, "cargo_sink": false},
+		{"id": "market", "name": "Market Square", "kind": "market", "takes_pax": false, "cargo_sink": true},
+		{"id": "moor", "name": "Moor View Point", "kind": "vista", "takes_pax": false, "cargo_sink": true},
+		{"id": "depot", "name": "Willow Depot", "kind": "depot", "takes_pax": false, "cargo_sink": false},
+	]
+	var pax_params := {"reward_per_unit": 6, "completion_bonus": 15, "target_lo": 2, "target_hi": 2, "kinds": ["passengers"]}
+	var mt3 := MissionTracker.new()
+	var rng3 := RandomNumberGenerator.new()
+	rng3.seed = 11
+	mt3.setup(real_stations, pax_params, rng3)
+	var pax_targets: Array = []
+	for _i in range(40):
+		mt3.offer_pair()
+		for c in mt3.offered:
+			pax_targets.append(String(c.station))
+	check(not pax_targets.has("granite") and not pax_targets.has("market") and not pax_targets.has("moor") and not pax_targets.has("depot"), "people contracts only target passenger stops (got %s)" % str(pax_targets))
+	check(pax_targets.has("central"), "people contracts can target a passenger stop")
+	var cargo_params := {"reward_per_unit": 6, "completion_bonus": 15, "target_lo": 2, "target_hi": 2, "kinds": ["cargo"]}
+	var mt4 := MissionTracker.new()
+	mt4.setup(real_stations, cargo_params, rng3)
+	var cargo_targets: Array = []
+	for _i in range(40):
+		mt4.offer_pair()
+		for c in mt4.offered:
+			cargo_targets.append(String(c.station))
+	check(not cargo_targets.has("granite"), "cargo contracts never target a quarry source (got %s)" % str(cargo_targets))
+	check(not cargo_targets.has("depot"), "cargo contracts never target a depot (got %s)" % str(cargo_targets))
+	check(cargo_targets.has("market") and cargo_targets.has("moor") and cargo_targets.has("central"), "cargo contracts reach every cargo sink")
+	# Passenger destinations only ever list other passenger stops on the same route.
+	var dests := Places.pax_destinations([
+		{"id": "central", "kind": "passenger", "route": "main"},
+		{"id": "granite", "kind": "quarry", "route": "main"},
+		{"id": "bramley", "kind": "passenger", "route": "main"},
+		{"id": "market", "kind": "market", "route": "main"},
+		{"id": "ink", "kind": "passenger", "route": "north"},
+	])
+	check(dests.has("central") and dests["central"] == ["bramley"], "pax destinations are same-route passenger stops (got %s)" % str(dests.get("central", [])))
+	check(not dests.has("granite") and not dests.has("market"), "non-passenger stops excluded from boarding pool")
+	check(dests.has("ink") and dests["ink"].is_empty(), "cross-route passenger stops are not offered as destinations (got %s)" % str(dests.get("ink", [])))
 
 
 func _test_cargo_split() -> void:
@@ -626,6 +669,15 @@ func _test_cargo_roles() -> void:
 			v_ev = e3
 	check(int(v_ev.get("delivered_cargo", 0)) == 0, "non-sink stations keep cargo aboard")
 	check(int(t3["cargo"]) == 2, "cargo untouched at a vista stop")
+	# Only sources restock crates over time; sinks accept whatever arrives.
+	q.cargo_demand = 0
+	for _i in range(int(11.0 / (1.0 / 60.0)) + 4):
+		q.tick(0.0, 0.0, 1.0 / 60.0, {"pax": {}, "cargo": 0}, ctx)
+	check(q.cargo_demand >= 1, "cargo sources restock over time (got %d)" % q.cargo_demand)
+	m.cargo_demand = 0
+	for _i in range(int(11.0 / (1.0 / 60.0)) + 4):
+		m.tick(0.0, 0.0, 1.0 / 60.0, {"pax": {}, "cargo": 0}, ctx)
+	check(m.cargo_demand == 0, "sinks do not build a crate supply (got %d)" % m.cargo_demand)
 	# Open-route geometry: no wrap-around past the ends.
 	ctx["closed"] = false
 	var o := StationLogic.new()

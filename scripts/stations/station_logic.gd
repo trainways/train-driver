@@ -60,7 +60,7 @@ static func grade_for(err_abs: float) -> String:
 ##       "rng": RandomNumberGenerator, "loop_length": float,
 ##       "closed": bool, "cargo_sources": Array, "cargo_sinks": Array}
 func tick(train_s: float, train_v: float, dt: float, train: Dictionary, ctx: Dictionary) -> Variant:
-	_regen(dt)
+	_regen(dt, ctx if ctx != null else {})
 	# Closed circuits measure distance the short way round; open routes use a
 	# plain signed difference (no wrap-around past the ends).
 	var delta := train_s - s_stop
@@ -128,8 +128,8 @@ func _resolve(err_abs: float, train: Dictionary, ctx: Dictionary) -> Dictionary:
 	# deliveries (freight stations are always both, for legacy lines).
 	var sources: Array = ctx.get("cargo_sources", ["freight"])
 	var sinks: Array = ctx.get("cargo_sinks", ["freight"])
-	var is_source: bool = kind in sources
-	var is_sink: bool = kind == "freight" or kind in sinks
+	var is_source: bool = Places.is_cargo_source(kind, sources)
+	var is_sink: bool = Places.is_cargo_sink(kind, sinks)
 	if is_source or is_sink:
 		if is_sink:
 			var delivered := int(train.get("cargo", 0))
@@ -181,19 +181,22 @@ func _random_dest(rng: RandomNumberGenerator) -> String:
 	return options[rng.randi_range(0, options.size() - 1)]
 
 
-func _regen(dt: float) -> void:
+func _regen(dt: float, ctx: Dictionary = {}) -> void:
 	if Places.takes_passengers(kind):
 		if waiting_pax < 8:
 			_pax_t += dt
 			if _pax_t >= pax_regen_per:
 				_pax_t = 0.0
 				waiting_pax += 1
-	elif Places.receives_cargo(kind):
-		if cargo_demand < 8:
-			_cargo_t += dt
-			if _cargo_t >= cargo_regen_per:
-				_cargo_t = 0.0
-				cargo_demand += 1
+		return
+	# Only loading stops (network `cargo_roles.sources`) grow a crate supply;
+	# sinks accept any delivery without needing a stock of their own.
+	var sources: Array = ctx.get("cargo_sources", Places.DEFAULT_CARGO_SOURCES)
+	if Places.is_cargo_source(kind, sources) and cargo_demand < 8:
+		_cargo_t += dt
+		if _cargo_t >= cargo_regen_per:
+			_cargo_t = 0.0
+			cargo_demand += 1
 
 
 ## Loop length is injected via ctx to keep this class dependency-free.

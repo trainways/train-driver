@@ -358,12 +358,15 @@ func _build_track_and_stations() -> void:
 			_station_side[st.logic.id] = int(sd.side)
 			idx += 1
 
-	# Boarding picks a destination from every reachable stop on the network.
-	var all_ids: Array = []
+	# Boarding picks a destination among the other passenger stops on the
+	# same route: never a quarry, viewpoint or depot where nobody can alight.
+	var stop_rows: Array = []
 	for st in _stations:
-		all_ids.append(st.logic.id)
+		stop_rows.append({"id": st.logic.id, "kind": st.logic.kind, "route": String(st.meta.route)})
+	var dests: Dictionary = Places.pax_destinations(stop_rows)
 	for st in _stations:
-		st.logic.destinations = all_ids.duplicate()
+		if dests.has(st.logic.id):
+			st.logic.destinations = (dests[st.logic.id] as Array).duplicate()
 
 
 func _build_scenery() -> void:
@@ -1341,7 +1344,14 @@ func _build_economy_and_train() -> void:
 	missions = MissionTracker.new()
 	var st_list: Array = []
 	for st in _stations:
-		st_list.append({"id": st.meta.id, "name": st.meta.name, "kind": st.meta.kind})
+		var st_kind := String(st.meta.kind)
+		st_list.append({
+			"id": st.meta.id,
+			"name": st.meta.name,
+			"kind": st_kind,
+			"takes_pax": Places.takes_passengers(st_kind),
+			"cargo_sink": Places.is_cargo_sink(st_kind, net.cargo_sinks),
+		})
 	missions.setup(st_list, missions_json, _rng)
 
 	_build_showroom()
