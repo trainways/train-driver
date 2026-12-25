@@ -39,6 +39,11 @@ var _coins_label: Label
 var _bars := {}              # key -> {fill: Panel, value: Label}
 var _next_name: Label
 var _rank_name: Label
+var _mission_label: Label
+var _job_row: HBoxContainer
+var _job_icon: TextureRect
+var _job_label: Label
+var _job_key := ""
 var _speed_fill: Panel
 var _speed_label: Label
 var _hint_panel: PanelContainer
@@ -147,6 +152,22 @@ func _build_stats(root: Control) -> void:
 	_next_name = _make_label(next_row, "NEXT · —", 15, Color(0.62, 0.85, 0.7))
 	_next_bar = _add_bar(next_row, "next", "", Color(0.45, 0.8, 0.55))
 
+	# The docket: what am I meant to be doing right now? Kids forget a toast
+	# the moment it fades, so the mission goal and active job stay on screen.
+	var rule := ColorRect.new()
+	rule.custom_minimum_size = Vector2(0, 2)
+	rule.color = Color(1, 1, 1, 0.14)
+	box.add_child(rule)
+	_mission_label = _make_label(box, "", 16, Color(1.0, 0.88, 0.55))
+	_job_row = HBoxContainer.new()
+	_job_row.add_theme_constant_override("separation", 6)
+	box.add_child(_job_row)
+	_job_icon = TextureRect.new()
+	_job_icon.custom_minimum_size = Vector2(22, 22)
+	_job_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_job_row.add_child(_job_icon)
+	_job_label = _make_label(_job_row, "", 16, Color(0.88, 0.94, 1.0))
+
 	_bars["rank"] = {"label": _rank_name, "caption": ""}
 	_place_rect(panel, Vector2(0, 0), panel.get_combined_minimum_size(), Vector2(12, 12))
 
@@ -224,7 +245,6 @@ func _add_bar(parent: Node, key: String, caption: String, color: Color) -> Dicti
 var _people_bar: Dictionary
 var _cargo_bar: Dictionary
 var _next_bar: Dictionary
-var _rank_bar: Dictionary
 var _panel_sb: StyleBoxFlat
 
 
@@ -318,7 +338,7 @@ func _stylised_button(parent: Node, text: String, icon_kind: String, base: Color
 ## Hide or show every play control (intro / modal screens take these away).
 func set_play_ui(visible: bool) -> void:
 	_play_ui_on = visible
-	for n in [_stats_panel, _pedals_box, _side_box, _centre_col, _ticker, _contract_panel, _hint_panel]:
+	for n in [_stats_panel, _pedals_box, _side_box, _centre_col, _ticker_panel, _contract_panel, _hint_panel]:
 		if n != null:
 			(n as CanvasItem).visible = visible
 
@@ -551,16 +571,17 @@ func _build_ticker(root: Control) -> void:
 	_ticker = Label.new()
 	_ticker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ticker.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_ticker.add_theme_font_size_override("font_size", 28)
+	_ticker.add_theme_font_size_override("font_size", 24)
 	_ticker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ticker_panel.add_child(_ticker)
 	_ticker_panel.anchor_left = 0.5
 	_ticker_panel.anchor_right = 0.5
-	_ticker_panel.offset_left = -360.0
-	_ticker_panel.offset_right = 360.0
+	# Sits clear of the conductor card on the left and the gear on the right.
+	_ticker_panel.offset_left = -252.0
+	_ticker_panel.offset_right = 252.0
 	_ticker_panel.offset_top = 12.0
-	_ticker_panel.offset_bottom = 96.0
-	_ticker_panel.pivot_offset = Vector2(360.0, 42.0)
+	_ticker_panel.offset_bottom = 108.0
+	_ticker_panel.pivot_offset = Vector2(252.0, 48.0)
 	_ticker_panel.modulate.a = 0.0
 
 
@@ -665,8 +686,8 @@ func set_contracts(offered: Array) -> void:
 	# inherit the ghosts' heights and grow the shelf into a dark monolith.
 	_contract_panel.anchor_left = 1.0
 	_contract_panel.anchor_right = 1.0
-	_contract_panel.offset_left = -470.0
-	_contract_panel.offset_right = -12.0
+	_contract_panel.offset_left = -556.0
+	_contract_panel.offset_right = -92.0   # gutter for the settings gear
 	_contract_panel.offset_top = 12.0
 	_contract_panel.offset_bottom = 12.0 + 262.0
 
@@ -1131,7 +1152,10 @@ func set_hints_enabled(on: bool) -> void:
 
 func set_hint(text: String) -> void:
 	if not _hints_on:
+		_hint_panel.visible = false
 		return
+	_hint_label.text = text
+	_hint_panel.visible = text != ""
 	if _hint_tw != null and _hint_tw.is_valid():
 		_hint_tw.kill()
 	if text == "":
@@ -1393,6 +1417,17 @@ func update(payload: Dictionary) -> void:
 		int(payload.get("cargo", 0)), int(payload.get("cargo_cap", 0))])
 	set_bar("next", float(payload.get("approach_ratio", 0.0)))
 	_next_name.text = "NEXT · %s" % String(payload.get("next_name", "—"))
+	var mission_txt := String(payload.get("mission", ""))
+	_mission_label.text = mission_txt
+	_mission_label.visible = mission_txt != ""
+	_job_label.text = String(payload.get("job_text", ""))
+	var job_key := String(payload.get("job_text", "")) + "|" + String(payload.get("job_icon", ""))
+	if job_key != _job_key:
+		_job_key = job_key
+		var jicon := String(payload.get("job_icon", ""))
+		_job_icon.texture = _icon_texture(jicon) if jicon != "" else null
+		_job_icon.visible = jicon != ""
+	_job_row.visible = _job_label.text != ""
 	set_bar("rank", float(payload.get("rank_ratio", 0.0)))
 	_rank_name.text = String(payload.get("rank", "Driver"))
 	var kmh := int(payload.get("kmh", 0))
@@ -1440,10 +1475,32 @@ func _tick_ticker(delta: float) -> void:
 	_ticker.add_theme_color_override("font_color", item.color)
 	_ticker_sb.border_color = item.color
 	# Job cards own the top-right shelf: announcements slide under them
-	# instead of fighting for the same pixels.
+	# instead of fighting for the same pixels. Otherwise the plate lives in
+	# the lane between the conductor card and the gear — whatever the
+	# logical canvas width (1280 on a desktop run, ~960 in remote scaling).
 	var under := _contract_panel != null and _contract_panel.visible
-	_ticker_panel.offset_top = 268.0 if under else 12.0
-	_ticker_panel.offset_bottom = 352.0 if under else 96.0
+	var vp_w := get_viewport().get_visible_rect().size.x
+	if under:
+		var half := minf(310.0, (vp_w - 24.0) * 0.5)
+		_ticker_panel.offset_left = -half
+		_ticker_panel.offset_right = half
+		_ticker_panel.offset_top = 284.0
+		_ticker_panel.offset_bottom = 380.0
+		_ticker_panel.pivot_offset = Vector2(half, 48.0)
+	else:
+		var stats_w := 0.0
+		if _stats_panel != null:
+			stats_w = _stats_panel.size.x
+		var left := 12.0 + stats_w + 10.0
+		var right := vp_w - 86.0
+		if right - left < 200.0:
+			left = 12.0
+			right = vp_w - 86.0
+		_ticker_panel.offset_left = left - vp_w * 0.5
+		_ticker_panel.offset_right = right - vp_w * 0.5
+		_ticker_panel.offset_top = 12.0
+		_ticker_panel.offset_bottom = 108.0
+		_ticker_panel.pivot_offset = Vector2((right - left) * 0.5, 48.0)
 	_ticker_panel.modulate.a = 1.0
 	_ticker_panel.scale = Vector2(0.92, 0.92)
 	var pop := create_tween()

@@ -437,6 +437,8 @@ static func add_hat(host: Node3D, kind: String, top_y: float, seed_val: int) -> 
 			var c: Color = pick[rng.randi_range(0, pick.size() - 1)]
 			var dome := MeshInstance3D.new()
 			var dm := SphereMesh.new()
+			dm.radial_segments = 10
+			dm.rings = 6
 			dm.radius = 0.2
 			dm.height = 0.26
 			dome.mesh = dm
@@ -445,6 +447,8 @@ static func add_hat(host: Node3D, kind: String, top_y: float, seed_val: int) -> 
 			pivot.add_child(dome)
 			var pom := MeshInstance3D.new()
 			var pm := SphereMesh.new()
+			pm.radial_segments = 10
+			pm.rings = 6
 			pm.radius = 0.06
 			pm.height = 0.12
 			pom.mesh = pm
@@ -454,6 +458,8 @@ static func add_hat(host: Node3D, kind: String, top_y: float, seed_val: int) -> 
 		"straw":
 			var brim := MeshInstance3D.new()
 			var bm := CylinderMesh.new()
+			bm.radial_segments = 12
+			bm.rings = 2
 			bm.top_radius = 0.3
 			bm.bottom_radius = 0.32
 			bm.height = 0.035
@@ -462,6 +468,8 @@ static func add_hat(host: Node3D, kind: String, top_y: float, seed_val: int) -> 
 			pivot.add_child(brim)
 			var crown := MeshInstance3D.new()
 			var cm := CylinderMesh.new()
+			cm.radial_segments = 12
+			cm.rings = 2
 			cm.top_radius = 0.16
 			cm.bottom_radius = 0.18
 			cm.height = 0.16
@@ -472,6 +480,8 @@ static func add_hat(host: Node3D, kind: String, top_y: float, seed_val: int) -> 
 		"cap":
 			var dome2 := MeshInstance3D.new()
 			var dm2 := SphereMesh.new()
+			dm2.radial_segments = 10
+			dm2.rings = 6
 			dm2.radius = 0.19
 			dm2.height = 0.2
 			dome2.mesh = dm2

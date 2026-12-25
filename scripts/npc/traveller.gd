@@ -143,14 +143,20 @@ static func _build_parrot() -> Node3D:
 	var red := Color(0.85, 0.25, 0.25)
 	var gold := Color(0.95, 0.75, 0.2)
 	var body_mesh := SphereMesh.new()
+	body_mesh.radial_segments = 10
+	body_mesh.rings = 6
 	body_mesh.radius = 0.16
 	body_mesh.height = 0.32
 	_part(root, body_mesh, Vector3(0, 0.16, 0), green, "Body")
 	var head_mesh := SphereMesh.new()
+	head_mesh.radial_segments = 10
+	head_mesh.rings = 6
 	head_mesh.radius = 0.1
 	head_mesh.height = 0.2
 	_part(root, head_mesh, Vector3(0, 0.34, -0.06), red, "Head")
 	var beak := CylinderMesh.new()
+	beak.radial_segments = 12
+	beak.rings = 2
 	beak.top_radius = 0.0
 	beak.bottom_radius = 0.05
 	beak.height = 0.12
@@ -175,6 +181,8 @@ static func _build_puppy() -> Node3D:
 	body_mesh.size = Vector3(0.28, 0.22, 0.42)
 	_part(root, body_mesh, Vector3(0, 0.14, 0), tan, "Body")
 	var head_mesh := SphereMesh.new()
+	head_mesh.radial_segments = 10
+	head_mesh.rings = 6
 	head_mesh.radius = 0.13
 	head_mesh.height = 0.26
 	_part(root, head_mesh, Vector3(0, 0.32, -0.22), tan, "Head")

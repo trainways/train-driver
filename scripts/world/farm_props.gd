@@ -73,6 +73,8 @@ static func hay_bale() -> Node3D:
 	root.name = "HayBale"
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 12
+	cm.rings = 2
 	cm.top_radius = 0.5
 	cm.bottom_radius = 0.5
 	cm.height = 0.8
@@ -90,6 +92,8 @@ static func windmill() -> Node3D:
 	root.name = "Windmill"
 	var tower := MeshInstance3D.new()
 	var tm := CylinderMesh.new()
+	tm.radial_segments = 12
+	tm.rings = 2
 	tm.top_radius = 0.55
 	tm.bottom_radius = 0.95
 	tm.height = 5.6
@@ -99,6 +103,8 @@ static func windmill() -> Node3D:
 	root.add_child(tower)
 	var cap := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 12
+	cm.rings = 2
 	cm.top_radius = 0.0
 	cm.bottom_radius = 0.72
 	cm.height = 0.9

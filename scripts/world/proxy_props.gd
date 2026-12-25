@@ -138,22 +138,47 @@ static func _townhall(root: Node3D) -> void:
 
 # ---- people ------------------------------------------------------------------
 
+static func _ball(parent: Node3D, radius: float, pos: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radial_segments = 10
+	sm.rings = 6
+	sm.radius = radius
+	sm.height = radius * 2.0
+	mi.mesh = sm
+	mi.position = pos
+	mi.material_override = _mat(color)
+	parent.add_child(mi)
+	return mi
+
+
 static func _villager(root: Node3D, rng: RandomNumberGenerator) -> void:
-	var cloth: Color = [Color(0.35, 0.5, 0.75), Color(0.7, 0.45, 0.3), Color(0.45, 0.65, 0.4)][rng.randi_range(0, 2)]
+	# Charming toy person: face on the -Z front (same convention as engines),
+	# varied clothes and hair, a little collar so the silhouette reads as a
+	# person at a glance instead of a pawn.
+	var cloth_pick: Array = [Color(0.35, 0.5, 0.75), Color(0.7, 0.45, 0.3),
+		Color(0.45, 0.65, 0.4), Color(0.62, 0.36, 0.55), Color(0.82, 0.62, 0.25)]
+	var cloth: Color = cloth_pick[rng.randi_range(0, cloth_pick.size() - 1)]
+	var skin: Color = [Color(0.9, 0.75, 0.62), Color(0.78, 0.6, 0.46), Color(0.6, 0.44, 0.32)][rng.randi_range(0, 2)]
+	var hair: Color = [Color(0.3, 0.22, 0.16), Color(0.55, 0.36, 0.2), Color(0.2, 0.2, 0.22), Color(0.72, 0.6, 0.35)][rng.randi_range(0, 3)]
 	for lx in [-0.13, 0.13]:
 		_box(root, Vector3(0.17, 0.55, 0.17), Vector3(lx, 0.27, 0), Color(0.25, 0.24, 0.3))
 	_box(root, Vector3(0.46, 0.6, 0.28), Vector3(0, 0.85, 0), cloth)
+	_box(root, Vector3(0.5, 0.06, 0.3), Vector3(0, 1.12, 0), cloth.darkened(0.25))  # collar
 	_box(root, Vector3(0.12, 0.45, 0.12), Vector3(-0.3, 0.85, 0), cloth, Vector3(0, 0, 0.25))
 	_box(root, Vector3(0.12, 0.45, 0.12), Vector3(0.3, 0.85, 0), cloth, Vector3(0, 0, -0.25))
-	var head := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.2
-	sm.height = 0.4
-	head.mesh = sm
-	head.position = Vector3(0, 1.35, 0)
-	head.material_override = _mat(Color(0.9, 0.75, 0.62))
-	root.add_child(head)
-	_box(root, Vector3(0.42, 0.16, 0.42), Vector3(0, 1.5, 0), Color(0.3, 0.22, 0.16))
+	_ball(root, 0.2, Vector3(0, 1.34, 0), skin)
+	# Hair cap sits a little further back so the face stays clear.
+	_box(root, Vector3(0.42, 0.15, 0.4), Vector3(0, 1.5, 0.03), hair)
+	_box(root, Vector3(0.42, 0.2, 0.12), Vector3(0, 1.4, 0.17), hair)
+	# Eyes and a friendly smile.
+	for ex in [-0.075, 0.075]:
+		_ball(root, 0.05, Vector3(ex, 1.4, -0.175), Color(0.98, 0.98, 0.96))
+		_ball(root, 0.026, Vector3(ex, 1.4, -0.212), Color(0.08, 0.08, 0.1))
+	_box(root, Vector3(0.1, 0.03, 0.04), Vector3(0, 1.275, -0.19), Color(0.45, 0.2, 0.18))
+	# Rosy cheeks.
+	for cx in [-0.12, 0.12]:
+		_ball(root, 0.035, Vector3(cx, 1.325, -0.16), Color(0.9, 0.55, 0.5))
 
 
 # ---- rolling stock -------------------------------------------------------------

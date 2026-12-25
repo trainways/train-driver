@@ -98,6 +98,8 @@ static func build_steam(body_color: Color) -> Node3D:
 	_cyl(root, 0.16, 0.2, 0.7, Vector3(0, 1.95, -1.7), dark, "Chimney")
 	var dome := MeshInstance3D.new()
 	var dm := SphereMesh.new()
+	dm.radial_segments = 10
+	dm.rings = 6
 	dm.radius = 0.24
 	dm.height = 0.3
 	dome.mesh = dm
@@ -128,6 +130,8 @@ static func build_rocket(body_color: Color) -> Node3D:
 	_cyl(root, 0.7, 0.8, 3.4, Vector3(0, 1.0, 0.2), body_color, "Barrel", Vector3(PR_PI_2, 0, 0))
 	var nose_mi := MeshInstance3D.new()
 	var nose := CylinderMesh.new()
+	nose.radial_segments = 12
+	nose.rings = 2
 	nose.top_radius = 0.05
 	nose.bottom_radius = 0.7
 	nose.height = 1.1
@@ -143,6 +147,8 @@ static func build_rocket(body_color: Color) -> Node3D:
 	# Cockpit bubble.
 	var dome := MeshInstance3D.new()
 	var dm := SphereMesh.new()
+	dm.radial_segments = 10
+	dm.rings = 6
 	dm.radius = 0.42
 	dm.height = 0.84
 	dome.mesh = dm
@@ -247,6 +253,8 @@ static func attach_face(body: Node3D, power: String) -> void:
 static func _flat_disc(parent: Node3D, radius: float, depth: float, pos: Vector3, color: Color, scale_mul: Vector3) -> void:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 12
+	cm.rings = 2
 	cm.top_radius = radius
 	cm.bottom_radius = radius
 	cm.height = depth
@@ -266,6 +274,8 @@ static func _flat_disc(parent: Node3D, radius: float, depth: float, pos: Vector3
 static func _cyl(parent: Node3D, top_r: float, bot_r: float, height: float, pos: Vector3, color: Color, name: String, rot: Vector3 = Vector3.ZERO) -> void:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 12
+	cm.rings = 2
 	cm.top_radius = top_r
 	cm.bottom_radius = bot_r
 	cm.height = height

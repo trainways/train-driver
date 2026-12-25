@@ -51,7 +51,7 @@ func progress_text() -> String:
 		return ""
 	var kind := String(active.get("kind", ""))
 	var what := "crates" if kind == "cargo" else "people"
-	return "Contract %d/%d %s to %s" % [
+	return "%d/%d %s to %s" % [
 		int(active.get("progress", 0)), int(active.get("count", 0)),
 		what, station_name(String(active.get("station", ""))),
 	]

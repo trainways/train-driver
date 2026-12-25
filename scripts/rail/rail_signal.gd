@@ -31,6 +31,8 @@ func setup(id: String, pos: Vector3, tangent: Vector3, display_name: String) -> 
 
 	var post := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
+	pm.radial_segments = 12
+	pm.rings = 2
 	pm.top_radius = 0.09
 	pm.bottom_radius = 0.11
 	pm.height = 2.6
@@ -66,6 +68,8 @@ func setup(id: String, pos: Vector3, tangent: Vector3, display_name: String) -> 
 func _lamp(pos: Vector3, mat: StandardMaterial3D) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var sm := SphereMesh.new()
+	sm.radial_segments = 10
+	sm.rings = 6
 	sm.radius = 0.16
 	sm.height = 0.32
 	mi.mesh = sm

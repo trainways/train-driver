@@ -668,7 +668,11 @@ func _on_settings_changed(changes: Dictionary) -> void:
 	economy.save_game()
 	_apply_settings()
 	if int(economy.settings.get("rounds", 5)) != prev_rounds:
+		# Changing the length mid-run must not throw away the missions already
+		# done: rebuild the chain around the same index.
+		var keep_index: int = campaign.index if campaign != null else 0
 		_setup_campaign()
+		campaign.index = clampi(keep_index, 0, campaign.total())
 		hud.toast("The line now runs %d rounds." % int(economy.settings.get("rounds", 5)), Color(0.8, 0.9, 1.0))
 
 
@@ -781,6 +785,8 @@ func _build_terminus_and_turntable() -> void:
 	for sx in [-0.9, 0.9]:
 		var buf := MeshInstance3D.new()
 		var cm := SphereMesh.new()
+		cm.radial_segments = 10
+		cm.rings = 6
 		cm.radius = 0.2
 		cm.height = 0.4
 		buf.mesh = cm
@@ -831,6 +837,8 @@ func _build_terminus_and_turntable() -> void:
 	add_child(_yard_board)
 	var board_post := MeshInstance3D.new()
 	var bpm := CylinderMesh.new()
+	bpm.radial_segments = 12
+	bpm.rings = 2
 	bpm.top_radius = 0.07
 	bpm.bottom_radius = 0.09
 	bpm.height = 2.0
@@ -845,6 +853,8 @@ func _build_terminus_and_turntable() -> void:
 	var tt_fr := r.curve.frame_at(r.turntable_s)
 	var pit := MeshInstance3D.new()
 	var km := CylinderMesh.new()
+	km.radial_segments = 12
+	km.rings = 2
 	km.top_radius = 2.6
 	km.bottom_radius = 2.6
 	km.height = 0.1
@@ -854,6 +864,8 @@ func _build_terminus_and_turntable() -> void:
 	add_child(pit)
 	var rim := MeshInstance3D.new()
 	var rmesh := CylinderMesh.new()
+	rmesh.radial_segments = 12
+	rmesh.rings = 2
 	rmesh.top_radius = 3.0
 	rmesh.bottom_radius = 3.0
 	rmesh.height = 0.08
@@ -890,6 +902,8 @@ func _build_crossing_dressing() -> void:
 	for sx in [-3.2, 3.2]:
 		var post := MeshInstance3D.new()
 		var pm := CylinderMesh.new()
+		pm.radial_segments = 12
+		pm.rings = 2
 		pm.top_radius = 0.08
 		pm.bottom_radius = 0.1
 		pm.height = 2.4
@@ -899,6 +913,8 @@ func _build_crossing_dressing() -> void:
 		add_child(post)
 		var lamp := MeshInstance3D.new()
 		var lm := SphereMesh.new()
+		lm.radial_segments = 10
+		lm.rings = 6
 		lm.radius = 0.2
 		lm.height = 0.4
 		lamp.mesh = lm
@@ -919,6 +935,8 @@ func _build_points_lever() -> void:
 	add_child(root)
 	var post := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
+	pm.radial_segments = 12
+	pm.rings = 2
 	pm.top_radius = 0.09
 	pm.bottom_radius = 0.11
 	pm.height = 1.2
@@ -938,6 +956,8 @@ func _build_points_lever() -> void:
 	_lever.add_child(stick)
 	var knob := MeshInstance3D.new()
 	var km := SphereMesh.new()
+	km.radial_segments = 10
+	km.rings = 6
 	km.radius = 0.12
 	km.height = 0.24
 	knob.mesh = km
@@ -1338,6 +1358,8 @@ func _build_showroom() -> void:
 	# flowers at the corners — an engine deserves a nice address.
 	var base := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
+	pm.radial_segments = 12
+	pm.rings = 2
 	pm.top_radius = 4.8
 	pm.bottom_radius = 5.1
 	pm.height = 0.45
@@ -1350,6 +1372,8 @@ func _build_showroom() -> void:
 	_showroom.add_child(base)
 	var lawn := MeshInstance3D.new()
 	var lm := CylinderMesh.new()
+	lm.radial_segments = 12
+	lm.rings = 2
 	lm.top_radius = 4.4
 	lm.bottom_radius = 4.4
 	lm.height = 0.14
@@ -1362,6 +1386,8 @@ func _build_showroom() -> void:
 	_showroom.add_child(lawn)
 	var rim := MeshInstance3D.new()
 	var rm := CylinderMesh.new()
+	rm.radial_segments = 12
+	rm.rings = 2
 	rm.top_radius = 4.52
 	rm.bottom_radius = 4.52
 	rm.height = 0.08
@@ -1390,6 +1416,8 @@ func _build_showroom() -> void:
 		pot.add_child(stem)
 		var bloom := MeshInstance3D.new()
 		var bm2 := SphereMesh.new()
+		bm2.radial_segments = 10
+		bm2.rings = 6
 		bm2.radius = 0.12
 		bm2.height = 0.24
 		bloom.mesh = bm2
@@ -1435,6 +1463,8 @@ func _show_set(id: String) -> void:
 		# a flickering jet turn the float into a story.
 		var pad := MeshInstance3D.new()
 		var pm := CylinderMesh.new()
+		pm.radial_segments = 12
+		pm.rings = 2
 		pm.top_radius = 1.1
 		pm.bottom_radius = 1.25
 		pm.height = 0.14
@@ -1446,6 +1476,8 @@ func _show_set(id: String) -> void:
 		_show_pivot.add_child(pad)
 		var flame := MeshInstance3D.new()
 		var fm := CylinderMesh.new()
+		fm.radial_segments = 12
+		fm.rings = 2
 		fm.top_radius = 0.06
 		fm.bottom_radius = 0.42
 		fm.height = 1.15
@@ -1844,6 +1876,38 @@ func _check_rank() -> void:
 		audio.play("chime")
 
 
+## Docket line one: what the campaign asks of the driver right now.
+func _mission_line() -> String:
+	if campaign.done():
+		return "FREE PLAY · every stop is yours!"
+	var g := campaign.current_goal()
+	var gname := "The Yard"
+	if g != Campaign.YARD_GOAL:
+		gname = String(_station_meta_by_id(g).get("name", g.capitalize()))
+	return "MISSION %d/%d · reach %s" % [campaign.mission_number(), campaign.total(), gname]
+
+
+## Docket line two: the active job, or a nudge to pick one.
+func _job_line_text() -> String:
+	if not missions.active.is_empty():
+		var a: Dictionary = missions.active
+		var is_cargo := String(a.get("kind", "")) == "cargo"
+		var dest := _station_meta_by_id(String(a.get("station", "")))
+		return "%d/%d %s → %s" % [int(a.get("progress", 0)), int(a.get("count", 0)),
+			"crates" if is_cargo else "people",
+			String(dest.get("name", String(a.get("station", "?"))))]
+	if missions.offered.size() == 2:
+		return "Pick a job →"
+	return ""
+
+
+func _job_line_icon() -> String:
+	if not missions.active.is_empty():
+		var dest := _station_meta_by_id(String(missions.active.get("station", "")))
+		return String(dest.get("kind", "passenger"))
+	return ""
+
+
 func _update_hud() -> void:
 	var onboard := 0
 	for k in train.state.pax:
@@ -1873,6 +1937,9 @@ func _update_hud() -> void:
 		"cargo_ratio": float(int(train.state.cargo)) / maxf(float(train.cargo_cap), 1.0),
 		"approach_ratio": clampf(1.0 - float(next_dist) / 120.0, 0.0, 1.0),
 		"next_name": next_name,
+		"mission": _mission_line(),
+		"job_text": _job_line_text(),
+		"job_icon": _job_line_icon(),
 		"rank": scoring.rank_name(),
 		"rank_ratio": _rank_ratio(),
 		"kmh": int(round(train.sim.kmh())),

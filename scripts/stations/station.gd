@@ -106,34 +106,14 @@ func _build_visuals(curve: LineCurve, side: int, index: int) -> void:
 ## Little waiting-passenger figures on the platform (count synced by Main).
 var _queue_figures: Array = []
 
-const _QUEUE_PALETTE := [
-	Color(0.85, 0.55, 0.3),
-	Color(0.3, 0.5, 0.8),
-	Color(0.5, 0.8, 0.4),
-	Color(0.9, 0.7, 0.2),
-]
 
 
 func _build_queue(track_pos: Vector3, platform_centre: Vector3, tangent: Vector3, side_vec: Vector3) -> void:
+	# Waiting passengers are little proxy folk with faces, not faceless
+	# pawns: same crowd language as the villagers, plus a gentle idle bob so
+	# the platform never looks frozen.
 	for i in range(4):
-		var fig := Node3D.new()
-		var body := MeshInstance3D.new()
-		var bm := CylinderMesh.new()
-		bm.top_radius = 0.16
-		bm.bottom_radius = 0.2
-		bm.height = 0.75
-		body.mesh = bm
-		body.position = Vector3.UP * 0.375
-		body.material_override = _mat(_QUEUE_PALETTE[i % _QUEUE_PALETTE.size()], 0.8)
-		fig.add_child(body)
-		var head := MeshInstance3D.new()
-		var hm := SphereMesh.new()
-		hm.radius = 0.16
-		hm.height = 0.32
-		head.mesh = hm
-		head.position = Vector3.UP * 0.92
-		head.material_override = _mat(Color(0.9, 0.75, 0.6), 0.7)
-		fig.add_child(head)
+		var fig := ProxyProps.build("npc_villager", 500 + i)
 		var p: Vector3 = platform_centre + tangent * ((float(i) - 1.5) * 1.8) + side_vec * 0.7
 		p.y = PLATFORM_HEIGHT
 		fig.position = p
@@ -143,6 +123,9 @@ func _build_queue(track_pos: Vector3, platform_centre: Vector3, tangent: Vector3
 			fig.rotation.y = atan2(-to_track.x, -to_track.z)
 		fig.visible = false
 		add_child(fig)
+		var tw := fig.create_tween().set_loops()
+		tw.tween_property(fig, "position:y", PLATFORM_HEIGHT + 0.06, 0.9 + 0.2 * float(i))
+		tw.tween_property(fig, "position:y", PLATFORM_HEIGHT, 0.9 + 0.2 * float(i))
 		_queue_figures.append(fig)
 
 
@@ -212,6 +195,8 @@ func _build_stalls(pos: Vector3, tangent: Vector3, side_vec: Vector3) -> void:
 		for ps in [-1.0, 1.0]:
 			var post := MeshInstance3D.new()
 			var pm := CylinderMesh.new()
+			pm.radial_segments = 12
+			pm.rings = 2
 			pm.top_radius = 0.06
 			pm.bottom_radius = 0.06
 			pm.height = 1.8
@@ -221,6 +206,8 @@ func _build_stalls(pos: Vector3, tangent: Vector3, side_vec: Vector3) -> void:
 			add_child(post)
 		var pot := MeshInstance3D.new()
 		var pom := CylinderMesh.new()
+		pom.radial_segments = 12
+		pom.rings = 2
 		pom.top_radius = 0.26
 		pom.bottom_radius = 0.2
 		pom.height = 0.4
@@ -236,6 +223,8 @@ func _build_vista(pos: Vector3, tangent: Vector3, side_vec: Vector3) -> void:
 	for i in range(5):
 		var post := MeshInstance3D.new()
 		var pm := CylinderMesh.new()
+		pm.radial_segments = 12
+		pm.rings = 2
 		pm.top_radius = 0.06
 		pm.bottom_radius = 0.06
 		pm.height = 1.0
@@ -261,6 +250,8 @@ func _build_vista(pos: Vector3, tangent: Vector3, side_vec: Vector3) -> void:
 	# A little viewing scope at the head of the platform.
 	var post2 := MeshInstance3D.new()
 	var sm := CylinderMesh.new()
+	sm.radial_segments = 12
+	sm.rings = 2
 	sm.top_radius = 0.07
 	sm.bottom_radius = 0.09
 	sm.height = 1.2
@@ -270,6 +261,8 @@ func _build_vista(pos: Vector3, tangent: Vector3, side_vec: Vector3) -> void:
 	add_child(post2)
 	var scope := MeshInstance3D.new()
 	var tm := CylinderMesh.new()
+	tm.radial_segments = 12
+	tm.rings = 2
 	tm.top_radius = 0.12
 	tm.bottom_radius = 0.16
 	tm.height = 0.5
@@ -313,6 +306,8 @@ func _build_shed(pos: Vector3, tangent: Vector3, track_pos: Vector3) -> void:
 func _coal_pile(pos: Vector3) -> void:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	cm.radial_segments = 12
+	cm.rings = 2
 	cm.top_radius = 0.0
 	cm.bottom_radius = 1.3
 	cm.height = 1.1
@@ -325,6 +320,8 @@ func _coal_pile(pos: Vector3) -> void:
 func _build_sign(pos: Vector3, tangent: Vector3) -> void:
 	var post := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
+	pm.radial_segments = 12
+	pm.rings = 2
 	pm.top_radius = 0.07
 	pm.bottom_radius = 0.07
 	pm.height = 2.0
@@ -367,6 +364,8 @@ func _build_shelter(pos: Vector3, tangent: Vector3, index: int) -> void:
 		for sz in [-2.2, 2.2]:
 			var leg := MeshInstance3D.new()
 			var lm := CylinderMesh.new()
+			lm.radial_segments = 12
+			lm.rings = 2
 			lm.top_radius = 0.09
 			lm.bottom_radius = 0.09
 			lm.height = 2.4
