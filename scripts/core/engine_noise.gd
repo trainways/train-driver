@@ -11,7 +11,7 @@ class_name EngineNoise
 
 
 const RATE := 48000   # meets most hardware; less resampling churn at the loop
-const TARGET_RMS := 0.30   # honest sustain before playback trim
+const TARGET_RMS := 0.42   # honest sustain before playback trim
 const RUMBLE_LOOP := 1.2      # seconds; the chug pulses lock to it
 const HISS_LOOP := 0.7
 
@@ -30,10 +30,11 @@ var _pitch := 0.8
 var _rumble_db := -40.0
 var _hiss_db := -40.0
 var _pitch_tick := 0.0
+var _vol_mult := 1.0   # the settings panel's engine dial
 var _brake_prev := false
 var _hiss_env := -40.0
-const BRAKE_ONSET_DB := -2.5
-const BRAKE_SUSTAIN_DB := -14.5
+const BRAKE_ONSET_DB := -1.5
+const BRAKE_SUSTAIN_DB := -12.0
 
 
 func _ready() -> void:
@@ -48,6 +49,11 @@ func _ready() -> void:
 
 
 ## Throttle 0..1, brake held, speed 0..1, railway alive (outside cinematics).
+## Settings-panel dial: 0.0 mutes, 1.0 is the designed house level.
+func set_volume_multiplier(mult: float) -> void:
+	_vol_mult = clampf(mult, 0.0, 1.5)
+
+
 func set_intent(throttle: float, brake: bool, speed01: float, live: bool) -> void:
 	_throttle = throttle
 	_brake = brake
@@ -60,7 +66,7 @@ func _process(delta: float) -> void:
 	if want and not _engaged:
 		_engaged = true
 		_pitch = 0.55          # the spin-up: a cold engine waking warm
-		_rumble_db = -18.0
+		_rumble_db = -14.0
 		if not _rumble.playing:
 			_rumble.play()
 	if not want and _engaged and _rumble.playing:
@@ -81,7 +87,7 @@ func _process(delta: float) -> void:
 	var k := clampf(6.0 * delta, 0.0, 1.0)
 	var t_pitch := lerpf(0.8, 1.55, _speed01) * (0.8 if _brake else 1.0)
 	var level := clampf(_throttle * 0.8 + _speed01 * 0.5, 0.0, 1.0)
-	var t_rumble := lerpf(-14.0, -3.0, level)   # buffers carry their own mass now
+	var t_rumble := lerpf(-10.0, -2.0, level)   # buffers carry their own mass now
 	if _engaged:
 		# Pitch chases at 10Hz, not per frame: the resampler dislikes churn
 		# more than it dislikes a slightly slower glide.
@@ -99,8 +105,9 @@ func _process(delta: float) -> void:
 	if _brake:
 		_hiss_db += sin(float(Time.get_ticks_msec()) / 140.0) * 1.2
 	_rumble.pitch_scale = _pitch
-	_rumble.volume_db = _rumble_db
-	_hiss.volume_db = _hiss_db
+	var lift := 0.0 if _vol_mult <= 0.001 else linear_to_db(_vol_mult)
+	_rumble.volume_db = _rumble_db + lift
+	_hiss.volume_db = _hiss_db + lift
 
 
 # ---- rendering -------------------------------------------------------------

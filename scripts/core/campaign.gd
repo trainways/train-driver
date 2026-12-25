@@ -13,8 +13,18 @@ var missions: Array = []      # [{goal: String, brief: String}]
 var index := 0
 
 
-func setup(mission_list: Array) -> void:
-	missions = mission_list
+func setup(mission_list: Array, limit := -1, extra_pool: Array = []) -> void:
+	missions = mission_list.duplicate(true)
+	if limit > missions.size() and not extra_pool.is_empty():
+		# Marathon runs: keep asking for friends' favourite stops until the
+		# requested length is reached.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 20261225
+		while missions.size() < limit:
+			var pick: Dictionary = extra_pool[rng.randi_range(0, extra_pool.size() - 1)]
+			missions.append({"goal": String(pick.get("id", "")), "brief": "One more journey: reach %s." % String(pick.get("name", "the next stop"))})
+	elif limit > 0:
+		missions.resize(mini(limit, missions.size()))
 	index = 0
 
 

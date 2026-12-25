@@ -195,10 +195,14 @@ func _dump_track() -> void:
 
 ## The opening theme sting: three seconds of splash.mp3 over the title, then
 ## a gentle fade so it never fights the first hint. Missing file = silence.
+var _music_player: AudioStreamPlayer = null
+
+
 func _play_splash_once() -> void:
 	if not ResourceLoader.exists(SPLASH_MUSIC):
 		return
 	var player := AudioStreamPlayer.new()
+	_music_player = player
 	player.name = "SplashMusic"
 	player.stream = load(SPLASH_MUSIC)
 	# Half volume is the house ceiling for stings: present, never startling.
@@ -622,6 +626,50 @@ func _load_model(short_name: String) -> Node3D:
 	if packed == null:
 		return null
 	return packed.instantiate() as Node3D
+
+
+## Build the mission chain at the requested length, topping up with extra
+## stops when Marathon is chosen.
+func _setup_campaign() -> void:
+	var rounds := int(economy.settings.get("rounds", 5))
+	var pool: Array = []
+	for st in _stations:
+		pool.append({"id": String(st.meta.id), "name": String(st.meta.name)})
+	campaign.setup(campaign_json.get("missions", []), rounds, pool)
+
+
+## Push every saved knob into the world: buses, engine gain, quality tier,
+## hint gate. Called at boot and whenever the panel moves a dial.
+func _apply_settings() -> void:
+	var st := economy.settings
+	var bus := AudioServer.get_bus_index("Master")
+	if bus >= 0:
+		var m := clampf(float(st.get("master", 0.8)), 0.001, 1.0)
+		AudioServer.set_bus_volume_db(bus, linear_to_db(m))
+	if _engine_noise != null:
+		_engine_noise.set_volume_multiplier(clampf(float(st.get("engine", 1.0)), 0.0, 1.5))
+	if _music_player != null:
+		var mv := clampf(float(st.get("music", 0.6)), 0.001, 1.0)
+		_music_player.volume_db = linear_to_db(mv)
+	# Quality tier scales the render under any remote-mode base resolution.
+	var qscale: float = {"high": 1.0, "medium": 0.8, "low": 0.6}.get(String(st.get("quality", "high")), 1.0)
+	var base := 0.75 if _remote_mode else 1.0
+	var win := get_window().size
+	get_window().content_scale_size = Vector2i(int(win.x * base * qscale), int(win.y * base * qscale))
+	if _clouds != null:
+		_clouds.visible = String(st.get("quality", "high")) != "low"
+	hud.set_hints_enabled(bool(st.get("hints", true)))
+
+
+func _on_settings_changed(changes: Dictionary) -> void:
+	var prev_rounds := int(economy.settings.get("rounds", 5))
+	for key in changes.keys():
+		economy.settings[key] = changes[key]
+	economy.save_game()
+	_apply_settings()
+	if int(economy.settings.get("rounds", 5)) != prev_rounds:
+		_setup_campaign()
+		hud.toast("The line now runs %d rounds." % int(economy.settings.get("rounds", 5)), Color(0.8, 0.9, 1.0))
 
 
 ## Rivers cut across the line where the data says so; Moss Bridge finally
@@ -1459,12 +1507,17 @@ func _build_ui() -> void:
 	hud.set_play_ui(false)
 
 	campaign = Campaign.new()
-	campaign.setup(campaign_json.get("missions", []))
+	_setup_campaign()
 	_map_overlay = MapOverlay.new()
 	add_child(_map_overlay)
 	_map_overlay.begin_pressed.connect(_on_begin_run)
 
 	# Temporary QA bench: home-page door in, one tap per discrete feature.
+	hud.settings_changed.connect(_on_settings_changed)
+	hud.ensure_settings_ui()
+	hud.apply_settings(economy.settings)
+	_apply_settings()
+
 	_playtest = PlaytestMenu.new()
 	_playtest.name = "Playtest"
 	add_child(_playtest)

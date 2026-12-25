@@ -22,6 +22,7 @@ signal shop_action(action_id: String)
 signal shop_close_requested
 signal station_task_pressed
 signal contract_chosen(index: int)
+signal settings_changed(changes: Dictionary)
 
 
 const BTN_GREEN := Color(0.25, 0.62, 0.3)
@@ -882,9 +883,255 @@ func show_finale(stats: Dictionary) -> void:
 	tw.parallel().tween_property(_finale_panel, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## ---- settings: the gear, any time, top-right -------------------------------
+
+var _gear_layer: CanvasLayer = null
+var _gear_btn: Button = null
+var _settings_panel: PanelContainer = null
+var _sl_master: HSlider
+var _sl_engine: HSlider
+var _sl_music: HSlider
+var _btn_rounds: Button
+var _btn_quality: Button
+var _btn_hints: Button
+var _hints_on := true
+const ROUND_CHOICES := [3, 5, 9]
+const ROUND_LABELS := ["Short (3)", "Standard (5)", "Marathon (9)"]
+const QUALITY_CYCLE := ["high", "medium", "low"]
+
+
+func ensure_settings_ui() -> void:
+	if _gear_layer != null:
+		return
+	_gear_layer = CanvasLayer.new()
+	_gear_layer.layer = 35   # above briefings and intros, below benches
+	add_child(_gear_layer)
+	_gear_btn = Button.new()
+	_gear_btn.custom_minimum_size = Vector2(64, 64)
+	_gear_btn.focus_mode = Control.FOCUS_NONE
+	_gear_btn.icon = _icon_texture("gears")
+	_gear_btn.expand_icon = true
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.12, 0.14, 0.18, 0.85)
+	sb.corner_radius_top_left = 18
+	sb.corner_radius_top_right = 18
+	sb.corner_radius_bottom_left = 18
+	sb.corner_radius_bottom_right = 18
+	_gear_btn.add_theme_stylebox_override("normal", sb)
+	_gear_btn.pressed.connect(func() -> void:
+		if _settings_panel == null:
+			_build_settings_panel()
+			_settings_panel.visible = true
+			_reflect_saved()
+		else:
+			_settings_panel.visible = not _settings_panel.visible)
+	_gear_layer.add_child(_gear_btn)
+	_gear_btn.anchor_left = 1.0
+	_gear_btn.anchor_top = 0.0
+	_gear_btn.offset_left = -78.0
+	_gear_btn.offset_right = -14.0
+	_gear_btn.offset_top = 14.0
+	_gear_btn.offset_bottom = 78.0
+
+
+func _build_settings_panel() -> void:
+	_settings_panel = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.1, 0.12, 0.16, 0.97)
+	sb.corner_radius_top_left = 20
+	sb.corner_radius_top_right = 20
+	sb.corner_radius_bottom_left = 20
+	sb.corner_radius_bottom_right = 20
+	sb.border_width_bottom = 5
+	sb.border_color = Color(0.55, 0.75, 0.95)
+	sb.content_margin_left = 26.0
+	sb.content_margin_right = 26.0
+	sb.content_margin_top = 18.0
+	sb.content_margin_bottom = 18.0
+	_settings_panel.add_theme_stylebox_override("panel", sb)
+	_gear_layer.add_child(_settings_panel)
+	_settings_panel.anchor_left = 0.5
+	_settings_panel.anchor_right = 0.5
+	_settings_panel.anchor_top = 0.5
+	_settings_panel.anchor_bottom = 0.5
+	_settings_panel.offset_left = -300.0
+	_settings_panel.offset_right = 300.0
+	_settings_panel.offset_top = -260.0
+	_settings_panel.offset_bottom = 260.0
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	_settings_panel.add_child(box)
+	var title := Label.new()
+	title.text = "SETTINGS"
+	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	_sl_master = _slider_row(box, "Master volume")
+	_sl_engine = _slider_row(box, "Engine voice")
+	_sl_engine.max_value = 1.5   # headroom above the designed house level
+	_sl_music = _slider_row(box, "Music")
+	_btn_rounds = _choice_row(box, "Rounds", "Standard (5)")
+	_btn_quality = _choice_row(box, "Quality", "High")
+	_btn_hints = _choice_row(box, "Hints", "On")
+	var close := Button.new()
+	close.text = "DONE"
+	close.custom_minimum_size = Vector2(200, 60)
+	close.focus_mode = Control.FOCUS_NONE
+	close.add_theme_font_size_override("font_size", 24)
+	var cb := StyleBoxFlat.new()
+	cb.bg_color = BTN_GREEN
+	cb.corner_radius_top_left = 16
+	cb.corner_radius_top_right = 16
+	cb.corner_radius_bottom_left = 16
+	cb.corner_radius_bottom_right = 16
+	close.add_theme_stylebox_override("normal", cb)
+	close.pressed.connect(func() -> void: _settings_panel.visible = false)
+	box.add_child(close)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+func _reflect_saved() -> void:
+	if _saved_st.is_empty():
+		return
+	_sl_master.value = clampf(float(_saved_st.get("master", 0.8)), 0.0, 1.0)
+	_sl_engine.value = clampf(float(_saved_st.get("engine", 1.0)), 0.0, 1.5)
+	_sl_music.value = clampf(float(_saved_st.get("music", 0.6)), 0.0, 1.0)
+	var rounds := int(_saved_st.get("rounds", 5))
+	var ri := ROUND_CHOICES.find(rounds)
+	_btn_rounds.text = ROUND_LABELS[ri] if ri >= 0 else "Standard (5)"
+	_btn_quality.text = String(_saved_st.get("quality", "high")).capitalize()
+	_btn_hints.text = "On" if bool(_saved_st.get("hints", true)) else "Off"
+	_wire_choice_buttons()
+
+
+func _slider_row(parent: Node, caption: String) -> HSlider:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	var l := Label.new()
+	l.text = caption
+	l.add_theme_font_size_override("font_size", 22)
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	step_1(sl)
+	sl.custom_minimum_size = Vector2(280, 28)
+	sl.value_changed.connect(func(_v: float) -> void: _emit_settings())
+	row.add_child(sl)
+	return sl
+
+
+static func step_1(sl: HSlider) -> void:
+	sl.step = 0.01
+
+
+func _choice_row(parent: Node, caption: String, initial: String) -> Button:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	var l := Label.new()
+	l.text = caption
+	l.add_theme_font_size_override("font_size", 22)
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var b := Button.new()
+	b.text = initial
+	b.custom_minimum_size = Vector2(280, 44)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 20)
+	var bs := StyleBoxFlat.new()
+	bs.bg_color = Color(0.2, 0.24, 0.3)
+	bs.corner_radius_top_left = 12
+	bs.corner_radius_top_right = 12
+	bs.corner_radius_bottom_left = 12
+	bs.corner_radius_bottom_right = 12
+	b.add_theme_stylebox_override("normal", bs)
+	row.add_child(b)
+	return b
+
+
+## Push saved settings into the widgets without firing changes back.
+var _saved_st := {}
+
+
+func apply_settings(st: Dictionary) -> void:
+	_saved_st = st.duplicate(true)
+	if _sl_master == null:
+		return
+	_sl_master.block_signals = true
+	_sl_engine.block_signals = true
+	_sl_music.block_signals = true
+	_sl_master.value = clampf(float(st.get("master", 0.8)), 0.0, 1.0)
+	_sl_engine.value = clampf(float(st.get("engine", 1.0)), 0.0, 1.5)
+	_sl_music.value = clampf(float(st.get("music", 0.6)), 0.0, 1.0)
+	_sl_master.block_signals = false
+	_sl_engine.block_signals = false
+	_sl_music.block_signals = false
+	var rounds := int(st.get("rounds", 5))
+	var ri := ROUND_CHOICES.find(rounds)
+	_btn_rounds.text = ROUND_LABELS[ri] if ri >= 0 else "Standard (5)"
+	_btn_quality.text = String(st.get("quality", "high")).capitalize()
+	_btn_hints.text = "On" if bool(st.get("hints", true)) else "Off"
+	_wire_choice_buttons()
+
+
+func _wire_choice_buttons() -> void:
+	if _btn_rounds.pressed.is_connected(_cycle_rounds):
+		return
+	_btn_rounds.pressed.connect(_cycle_rounds)
+	_btn_quality.pressed.connect(_cycle_quality)
+	_btn_hints.pressed.connect(_cycle_hints)
+
+
+func _cycle_rounds() -> void:
+	var i := ROUND_LABELS.find(_btn_rounds.text)
+	_btn_rounds.text = ROUND_LABELS[(i + 1) % ROUND_LABELS.size()]
+	_emit_settings()
+
+
+func _cycle_quality() -> void:
+	var cur := String(_btn_quality.text).to_lower()
+	var i := QUALITY_CYCLE.find(cur)
+	_btn_quality.text = QUALITY_CYCLE[(i + 1) % QUALITY_CYCLE.size()].capitalize()
+	_emit_settings()
+
+
+func _cycle_hints() -> void:
+	_btn_hints.text = "Off" if _btn_hints.text == "On" else "On"
+	_emit_settings()
+
+
+func _emit_settings() -> void:
+	if _sl_master == null:
+		return
+	var rounds := 5
+	for i in range(ROUND_CHOICES.size()):
+		if ROUND_LABELS[i] == _btn_rounds.text:
+			rounds = ROUND_CHOICES[i]
+	settings_changed.emit({
+		"master": _sl_master.value,
+		"engine": _sl_engine.value,
+		"music": _sl_music.value,
+		"rounds": rounds,
+		"quality": String(_btn_quality.text).to_lower(),
+		"hints": _btn_hints.text == "On",
+	})
+
+
+## Tutorial-hint switch lives here so Main never has to know about panels.
+func set_hints_enabled(on: bool) -> void:
+	_hints_on = on
+	if not on and _hint_panel != null:
+		_hint_panel.visible = false
+
+
 func set_hint(text: String) -> void:
-	_hint_label.text = text
-	_hint_panel.visible = text != ""
+	if not _hints_on:
+		return
 	if _hint_tw != null and _hint_tw.is_valid():
 		_hint_tw.kill()
 	if text == "":
@@ -984,6 +1231,8 @@ func _icon_texture(kind: String) -> Texture2D:
 			_icon_points(img)
 		"yard":
 			_icon_yard(img)
+		"gears":
+			_icon_gears(img)
 		_:
 			_icon_star(img)
 	var tex := ImageTexture.create_from_image(img)
@@ -1107,6 +1356,17 @@ static func _icon_yard(img: Image) -> void:
 		img.set_pixel(23, y, gold)
 	img.set_pixel(24, 30, gold)
 	img.set_pixel(25, 30, gold)
+
+
+static func _icon_gears(img: Image) -> void:
+	var steel := Color(0.75, 0.79, 0.85)
+	_ring(img, 44, 22, 22, 11, 4, steel)
+	_fill_circle(img, 44, 22, 22, 4, Color(0.12, 0.14, 0.18))
+	for a in range(8):
+		var ang := float(a) / 8.0 * TAU
+		var tx := int(22 + cos(ang) * 16.0)
+		var ty := int(22 + sin(ang) * 16.0)
+		_fill_rect(img, 44, tx - 3, ty - 3, tx + 4, ty + 4, steel)
 
 
 static func _icon_star(img: Image) -> void:

@@ -67,6 +67,8 @@ func _init() -> void:
 	_test_bake()
 	_group("engine voice")
 	_test_engine_noise()
+	_group("settings & rounds")
+	_test_settings_and_rounds()
 
 	print("")
 	if failures == 0:
@@ -1255,3 +1257,26 @@ func _test_engine_noise() -> void:
 	var h1 := EngineNoise._render_hiss(0.9, 0.9, 9)
 	check_near(h0, h1, 1e-6, "hiss loop point is seamless")
 	check(absf(EngineNoise._render_hiss(0.3, 0.9, 9)) > 0.0, "hiss actually makes sound")
+
+
+# --------------------------------------------------- settings & round lengths
+
+func _test_settings_and_rounds() -> void:
+	var st := Economy._clean_settings({"master": 5, "engine": -2, "music": "x",
+		"rounds": "lots", "quality": "ultra", "hints": 0})
+	check_near(st.master, 1.0, 1e-6, "master clamps into range")
+	check_near(st.engine, 0.0, 1e-6, "engine clamps at silence floor")
+	check(int(st.rounds) == 5, "garbage rounds falls back to standard")
+	check(String(st.quality) == "high", "unknown quality falls back")
+	check(bool(st.hints), "garbage hints keeps the designed default")
+	check(not bool(Economy._clean_settings({"hints": false}).hints), "an explicit off is honoured")
+	var chain := [{"goal": "a"}, {"goal": "b"}, {"goal": "c"}, {"goal": "d"}, {"goal": "e"}]
+	var c_short := Campaign.new()
+	c_short.setup(chain, 3, [])
+	check(c_short.total() == 3, "short run keeps three missions")
+	var c_full := Campaign.new()
+	c_full.setup(chain, 9, [{"id": "z1", "name": "Zed One"}, {"id": "z2", "name": "Zed Two"}])
+	check(c_full.total() == 9, "marathon tops up to nine")
+	for m in c_full.missions:
+		check(String(m.get("goal", "")) != "", "every marathon mission has a goal")
+	check(not c_full.done(), "fresh marathon is not done")

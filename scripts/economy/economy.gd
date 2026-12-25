@@ -24,6 +24,10 @@ var extra_wagons := 0
 var npc_memory := {}
 ## Best completed runs, highest first: [{score, coins, rank}] (top 5).
 var records: Array = []
+## User-tunable knobs, persisted like coins: volumes, campaign length,
+## quality tier, tutorial hints.
+var settings := {"master": 0.8, "engine": 1.0, "music": 0.6,
+	"rounds": 5, "quality": "high", "hints": true}
 
 var _fares: Dictionary = {}
 var _liveries: Array = []
@@ -228,6 +232,7 @@ func to_dict() -> Dictionary:
 		"extra_carriages": extra_carriages,
 		"extra_wagons": extra_wagons,
 		"npc_memory": npc_memory.duplicate(true),
+		"settings": settings.duplicate(true),
 		"records": records.duplicate(true),
 	}
 
@@ -243,6 +248,7 @@ func from_dict(d: Dictionary) -> void:
 	extra_wagons = clampi(int(d.get("extra_wagons", 0)), 0, _max_extra_wagons)
 	var mem: Variant = d.get("npc_memory", {})
 	npc_memory = mem if mem is Dictionary else {}
+	settings = _clean_settings(d.get("settings", {}))
 	records = _clean_records(d.get("records", []))
 	# Sanitise: never allow an inconsistent state.
 	if not (livery in unlocked_liveries):
@@ -256,6 +262,29 @@ func from_dict(d: Dictionary) -> void:
 
 
 ## Leaderboard entries survive saves only as sane, ordered, capped rows.
+## Clamp every knob back into sane territory on load: a value only lands if
+## it is the right kind of thing; garbage keeps the default silently.
+static func _clean_settings(raw: Variant) -> Dictionary:
+	var d := {"master": 0.8, "engine": 1.0, "music": 0.6,
+		"rounds": 5, "quality": "high", "hints": true}
+	if not (raw is Dictionary):
+		return d
+	var numeric := [TYPE_INT, TYPE_FLOAT]
+	if typeof(raw.get("master")) in numeric:
+		d["master"] = clampf(float(raw["master"]), 0.0, 1.0)
+	if typeof(raw.get("engine")) in numeric:
+		d["engine"] = clampf(float(raw["engine"]), 0.0, 1.5)
+	if typeof(raw.get("music")) in numeric:
+		d["music"] = clampf(float(raw["music"]), 0.0, 1.0)
+	if typeof(raw.get("rounds")) in numeric:
+		d["rounds"] = clampi(int(raw["rounds"]), 3, 9)
+	if raw.get("quality") != null and String(raw["quality"]) in ["high", "medium", "low"]:
+		d["quality"] = String(raw["quality"])
+	if typeof(raw.get("hints")) == TYPE_BOOL:
+		d["hints"] = bool(raw["hints"])
+	return d
+
+
 static func _clean_records(raw: Variant) -> Array:
 	if not (raw is Array):
 		return []
