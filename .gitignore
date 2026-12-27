@@ -1,3 +1,4 @@
 .godot/
 *.tmp
 shot*.png
+shot*.png.import
