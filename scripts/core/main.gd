@@ -98,9 +98,7 @@ var _task_station: StationLogic = null
 var _task_cfg: Dictionary = {}
 
 # Showroom plinth for the intro carousel.
-var _showroom := Node3D.new()
-var _show_pivot := Node3D.new()
-var _show_model: Node3D = null
+var _showroom: Showroom = null
 
 # Rail network state: which route we are on, the interchange, the turntable.
 var _mode := "run"              # "run" | "parked" at the terminus buffers
@@ -1121,156 +1119,20 @@ func _build_economy_and_train() -> void:
 
 ## A plinth beside the line where the intro carousel displays engines.
 func _build_showroom() -> void:
+	_showroom = Showroom.new()
+	_showroom.name = "Showroom"
 	add_child(_showroom)
 	var fr := curve.frame_at(float(_stations[0].meta.s_stop) + 26.0)
 	var side := float(_stations[0].meta.side)
-	_showroom.position = (fr["pos"] as Vector3) - (fr["right"] as Vector3) * side * 26.0
-	# A garden plinth, not a grey drum: stone base, lawn top, gold rim,
-	# flowers at the corners — an engine deserves a nice address.
-	var base := MeshInstance3D.new()
-	var pm := CylinderMesh.new()
-	pm.radial_segments = 12
-	pm.rings = 2
-	pm.top_radius = 4.8
-	pm.bottom_radius = 5.1
-	pm.height = 0.45
-	base.mesh = pm
-	base.position = Vector3.UP * 0.22
-	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = Color(0.52, 0.5, 0.47)
-	bmat.roughness = 0.9
-	base.material_override = bmat
-	_showroom.add_child(base)
-	var lawn := MeshInstance3D.new()
-	var lm := CylinderMesh.new()
-	lm.radial_segments = 12
-	lm.rings = 2
-	lm.top_radius = 4.4
-	lm.bottom_radius = 4.4
-	lm.height = 0.14
-	lawn.mesh = lm
-	lawn.position = Vector3.UP * 0.5
-	var lmat := StandardMaterial3D.new()
-	lmat.albedo_color = Color(0.42, 0.62, 0.32)
-	lmat.roughness = 1.0
-	lawn.material_override = lmat
-	_showroom.add_child(lawn)
-	var rim := MeshInstance3D.new()
-	var rm := CylinderMesh.new()
-	rm.radial_segments = 12
-	rm.rings = 2
-	rm.top_radius = 4.52
-	rm.bottom_radius = 4.52
-	rm.height = 0.08
-	rim.mesh = rm
-	rim.position = Vector3.UP * 0.5
-	var rmat := StandardMaterial3D.new()
-	rmat.albedo_color = Color(0.9, 0.72, 0.25)
-	rmat.roughness = 0.5
-	rim.material_override = rmat
-	_showroom.add_child(rim)
-	var frng := RandomNumberGenerator.new()
-	frng.seed = 4242
-	for i in range(8):
-		var a := float(i) / 8.0 * TAU + 0.3
-		var pot := Node3D.new()
-		pot.position = Vector3(cos(a) * 3.6, 0.56, sin(a) * 3.6)
-		_showroom.add_child(pot)
-		var stem := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(0.05, 0.3, 0.05)
-		stem.mesh = sm
-		stem.position = Vector3.UP * 0.15
-		var smat := StandardMaterial3D.new()
-		smat.albedo_color = Color(0.3, 0.5, 0.25)
-		stem.material_override = smat
-		pot.add_child(stem)
-		var bloom := MeshInstance3D.new()
-		var bm2 := SphereMesh.new()
-		bm2.radial_segments = 10
-		bm2.rings = 6
-		bm2.radius = 0.12
-		bm2.height = 0.24
-		bloom.mesh = bm2
-		bloom.position = Vector3.UP * 0.34
-		var bcol: Array = [[0.9, 0.4, 0.45], [0.95, 0.75, 0.25], [0.7, 0.5, 0.85]][i % 3]
-		var blmat := StandardMaterial3D.new()
-		blmat.albedo_color = Color(bcol[0], bcol[1], bcol[2])
-		bloom.material_override = blmat
-		pot.add_child(bloom)
-	_showroom.add_child(_show_pivot)
+	_showroom.build((fr["pos"] as Vector3) - (fr["right"] as Vector3) * side * 26.0)
 
 
-## Top of the garden plinth: engines stand here, feet planted.
-const SHOW_TOP_Y := 0.57
-
-
+## Put the engine on the showroom plinth (intro carousel / preview arrows).
 func _show_set(id: String) -> void:
-	if _show_model != null:
-		_show_model.queue_free()
-		_show_model = null
-	for n in _show_fx:
-		n.queue_free()
-	_show_fx.clear()
 	var def := economy.loco_def(id)
-	if def.is_empty():
-		return
 	var owned := id in economy.unlocked_locos
-	var def_body := LocoVisuals.build_body(def)
-	# Plant every engine by its measured feet: whatever power type builds,
-	# nobody hovers over the lawn (Comet used to fly).
-	def_body.position = Vector3.ZERO
-	var bb := ModelUtil.local_aabb(def_body)
-	def_body.position = Vector3(
-		-(bb.position.x + bb.size.x * 0.5),
-		SHOW_TOP_Y - bb.position.y,
-		-(bb.position.z + bb.size.z * 0.5))
 	var tint := economy.livery_color(economy.livery) if owned else Color.WHITE
-	ModelUtil.tint(def_body, tint)
-	_show_pivot.add_child(def_body)
-	_show_model = def_body
-	if String(def.get("power", "")) == "rocket":
-		# Comets do not stand: they hover, ready to launch. A launch pad and
-		# a flickering jet turn the float into a story.
-		var pad := MeshInstance3D.new()
-		var pm := CylinderMesh.new()
-		pm.radial_segments = 12
-		pm.rings = 2
-		pm.top_radius = 1.1
-		pm.bottom_radius = 1.25
-		pm.height = 0.14
-		pad.mesh = pm
-		pad.position = Vector3(0, SHOW_TOP_Y + 0.07, 1.9)
-		var pmat := StandardMaterial3D.new()
-		pmat.albedo_color = Color(0.3, 0.3, 0.34)
-		pad.material_override = pmat
-		_show_pivot.add_child(pad)
-		var flame := MeshInstance3D.new()
-		var fm := CylinderMesh.new()
-		fm.radial_segments = 12
-		fm.rings = 2
-		fm.top_radius = 0.06
-		fm.bottom_radius = 0.42
-		fm.height = 1.15
-		flame.mesh = fm
-		flame.position = Vector3(0, SHOW_TOP_Y + 0.7, 1.9)
-		var fmat := StandardMaterial3D.new()
-		fmat.albedo_color = Color(1.0, 0.62, 0.15)
-		fmat.emission_enabled = true
-		fmat.emission = Color(1.0, 0.5, 0.1)
-		fmat.emission_energy_multiplier = 0.8
-		flame.material_override = fmat
-		_show_pivot.add_child(flame)
-		var ft := create_tween().set_loops()
-		ft.tween_property(flame, "scale", Vector3(1.15, 0.8, 1.15), 0.18)
-		ft.tween_property(flame, "scale", Vector3.ONE, 0.22)
-		_show_fx.append(pad)
-		_show_fx.append(flame)
-
-
-var _show_fx: Array = []   # launch-pad & jet flame attached to a previewed engine
-
-
+	_showroom.show_loco(def, owned, tint)
 
 
 func _on_intro_preview(id: String) -> void:
@@ -1384,14 +1246,14 @@ func _process(delta: float) -> void:
 		# Intro: the engine presents itself to the viewer — face the camera
 		# with a gentle welcome-wobble. The pivot carries the aim so each
 		# model keeps its own baked-in rotation offset.
-		if _show_pivot != null:
+		if _showroom != null and _showroom.pivot != null:
 			var to_cam := camera.global_position - _showroom.position
 			to_cam.y = 0.0
 			if to_cam.length_squared() > 1e-6:
 				to_cam = to_cam.normalized()
 				var face_yaw := atan2(-to_cam.x, -to_cam.z)
 				var wobble := sin(Time.get_ticks_msec() * 0.0012) * 0.12
-				_show_pivot.rotation.y = face_yaw + wobble
+				_showroom.pivot.rotation.y = face_yaw + wobble
 	camera.follow(_showroom if _intro_active else train.head(), d, override, null if _intro_active else train.tail())
 
 	economy.tick_save(d)
