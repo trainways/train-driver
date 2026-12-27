@@ -71,6 +71,8 @@ func _init() -> void:
 	_test_settings_and_rounds()
 	_group("HUD pictograms")
 	_test_hud_icons()
+	_group("notice lane")
+	_test_notice_lane()
 
 	print("")
 	if failures == 0:
@@ -1358,3 +1360,54 @@ func _test_hud_icons() -> void:
 	var cam := HudIcons.pixel("chase")
 	check(cam != null and int(cam.get_size().x) == 48 and int(cam.get_size().y) == 48, "camera glyphs are 48px")
 	check(HudIcons.texture("unknown-kind") != null, "unknown pictogram falls back to the star")
+
+
+func _test_notice_lane() -> void:
+	var lane := NoticeLane.new()
+	# Flooding the lane keeps only the newest few pending notices.
+	for i in range(6):
+		lane.push("msg %d" % i, Color.WHITE)
+	check(lane.pending.size() == NoticeLane.MAX_PENDING, "toast flood is capped (got %d)" % lane.pending.size())
+	check(String(lane.pending[0].text) == "msg 3" and String(lane.pending[2].text) == "msg 5", "flood keeps the newest notices")
+	check(lane.advance(0.016) == "show" and String(lane.current.text) == "msg 3", "first pending notice shows")
+	check(is_equal_approx(lane.time_left, NoticeLane.BUSY_TIME), "busy queue uses the shorter beat")
+	# Duplicates never stack.
+	lane.push("msg 4", Color.WHITE)
+	check(lane.pending.size() == 2 and String(lane.pending[0].text) == "msg 5", "duplicate pending notice is replaced, not doubled")
+	lane.push("msg 3", Color.WHITE)
+	check(lane.pending.size() == 2, "duplicate of the notice on screen is ignored")
+	# A celebration clears routine chatter and preempts what is on screen.
+	lane.push("MISSION COMPLETE!", Color(1.0, 0.9, 0.4), true)
+	check(lane.pending.size() == 1 and bool(lane.pending[0].big), "celebration clears queued toasts and jumps the queue")
+	check(lane.time_left <= 0.2, "toast on screen is cut short for a celebration (%.2f)" % lane.time_left)
+	var saw_end := false
+	var big_shown := false
+	for _i in range(20):
+		var ev := lane.advance(0.1)
+		if ev == "end":
+			saw_end = true
+		elif ev == "show":
+			big_shown = bool(lane.current.big) and String(lane.current.text) == "MISSION COMPLETE!"
+			break
+	check(saw_end and big_shown, "celebration takes the plate after the toast leaves")
+	# A solo celebration holds for BANNER_TIME, fades once, then ends.
+	var lane2 := NoticeLane.new()
+	lane2.push("CONTRACT COMPLETE!", Color(1.0, 0.9, 0.4), true)
+	check(lane2.advance(0.016) == "show" and is_equal_approx(lane2.time_left, NoticeLane.BANNER_TIME), "solo celebration gets the full hold")
+	var fades := 0
+	var ends := 0
+	for _i in range(40):
+		var ev2 := lane2.advance(0.1)
+		if ev2 == "fade":
+			fades += 1
+		elif ev2 == "end":
+			ends += 1
+	check(fades == 1 and ends == 1, "celebration fades once and ends once (fade=%d end=%d)" % [fades, ends])
+	# Replacing a running celebration swaps it without waiting.
+	lane2.push("PERFECT STOP", Color(1.0, 0.9, 0.4), true)
+	lane2.advance(0.016)
+	lane2.push("MISSION COMPLETE!", Color(1.0, 0.9, 0.4), true)
+	check(lane2.time_left <= 0.05, "new celebration preempts the running one")
+	check(not lane.advance(0.016) == "show", "empty lane stays quiet")
+	lane2.clear()
+	check(lane2.current.is_empty() and lane2.pending.is_empty(), "clear empties the lane (menus get a clean slate)")
