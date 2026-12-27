@@ -69,6 +69,8 @@ func _init() -> void:
 	_test_engine_noise()
 	_group("settings & rounds")
 	_test_settings_and_rounds()
+	_group("HUD pictograms")
+	_test_hud_icons()
 
 	print("")
 	if failures == 0:
@@ -1346,3 +1348,13 @@ func _test_settings_and_rounds() -> void:
 	for m in c_full.missions:
 		check(String(m.get("goal", "")) != "", "every marathon mission has a goal")
 	check(not c_full.done(), "fresh marathon is not done")
+
+
+func _test_hud_icons() -> void:
+	var a := HudIcons.texture("person")
+	var b := HudIcons.texture("person")
+	check(a != null and a == b, "pictogram textures are cached per kind")
+	check(int(a.get_size().x) == 44 and int(a.get_size().y) == 44, "task pictograms are 44px (got %s)" % str(a.get_size()))
+	var cam := HudIcons.pixel("chase")
+	check(cam != null and int(cam.get_size().x) == 48 and int(cam.get_size().y) == 48, "camera glyphs are 48px")
+	check(HudIcons.texture("unknown-kind") != null, "unknown pictogram falls back to the star")
