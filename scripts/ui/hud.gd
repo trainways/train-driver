@@ -191,7 +191,7 @@ func _add_chip(parent: Node, icon_kind: String, color: Color) -> Dictionary:
 	chip.add_child(row)
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var ic := TextureRect.new()
-	ic.texture = _icon_texture(icon_kind)
+	ic.texture = HudIcons.texture(icon_kind)
 	ic.custom_minimum_size = Vector2(24, 24)
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(ic)
@@ -309,7 +309,7 @@ func _stylised_button(parent: Node, text: String, icon_kind: String, base: Color
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 32)
 	b.add_theme_color_override("font_color", Color(0.96, 0.94, 0.86))
-	b.icon = _pixel_icon(icon_kind)
+	b.icon = HudIcons.pixel(icon_kind)
 	b.expand_icon = false
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = base
@@ -362,91 +362,7 @@ func set_cam_mode(mode_name: String) -> void:
 			kind = "top"
 		_:
 			kind = "chase"
-	_cam_btn.icon = _pixel_icon(kind)
-
-
-## ---- little pixel pictograms ---------------------------------------------
-
-func _pixel_icon(kind: String) -> ImageTexture:
-	var n := 48
-	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var ink := Color(0.93, 0.92, 0.86)
-	var dark := Color(0.12, 0.13, 0.16)
-	match kind:
-		"chase":
-			_fill_rect(img, n, 14, 14, 34, 34, ink)     # body from behind
-			_fill_rect(img, n, 10, 10, 42, 16, dark)    # roof
-			_fill_circle(img, n, 18, 38, 5, dark)       # wheels
-			_fill_circle(img, n, 30, 38, 5, dark)
-		"close":
-			_fill_rect(img, n, 12, 18, 26, 34, ink)
-			_fill_rect(img, n, 16, 22, 22, 30, dark)    # window
-			_fill_rect(img, n, 26, 26, 40, 38, ink)     # hood ahead
-		"top":
-			_fill_circle(img, n, 24, 24, 12, ink)
-			_fill_rect(img, n, 22, 6, 26, 14, ink)      # nose
-			_fill_rect(img, n, 14, 34, 20, 40, dark)    # bogie marks
-			_fill_rect(img, n, 28, 34, 34, 40, dark)
-		"fp":
-			_outline_rect(img, n, 8, 10, 40, 38, ink)   # windscreen frame
-			_fill_rect(img, n, 12, 26, 36, 30, ink)     # horizon
-			_fill_rect(img, n, 20, 34, 28, 40, dark)    # desk
-		"steam":
-			_fill_circle(img, n, 20, 14, 6, ink)        # puffs
-			_fill_circle(img, n, 28, 20, 7, ink)
-			_fill_circle(img, n, 22, 28, 8, ink)
-			_fill_rect(img, n, 16, 34, 32, 40, dark)    # funnel
-		"brake":
-			_ring(img, n, 24, 24, 14, 3, ink)           # handbrake wheel
-			_line(img, n, 24, 10, 24, 38, ink)
-			_line(img, n, 10, 24, 38, 24, ink)
-	return ImageTexture.create_from_image(img)
-
-
-static func _fill_rect(img: Image, n: int, x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
-	for y in range(maxi(y0, 0), mini(y1, n)):
-		for x in range(maxi(x0, 0), mini(x1, n)):
-			img.set_pixel(x, y, c)
-
-
-static func _outline_rect(img: Image, n: int, x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
-	for x in range(x0, x1):
-		img.set_pixel(clampi(x, 0, n - 1), y0, c)
-		img.set_pixel(clampi(x, 0, n - 1), y1 - 1, c)
-	for y in range(y0, y1):
-		img.set_pixel(x0, clampi(y, 0, n - 1), c)
-		img.set_pixel(x1 - 1, clampi(y, 0, n - 1), c)
-
-
-static func _fill_circle(img: Image, n: int, cx: int, cy: int, r: int, c: Color) -> void:
-	for y in range(cy - r, cy + r + 1):
-		for x in range(cx - r, cx + r + 1):
-			if x < 0 or y < 0 or x >= n or y >= n:
-				continue
-			if Vector2(x - cx, y - cy).length() <= r:
-				img.set_pixel(x, y, c)
-
-
-static func _ring(img: Image, n: int, cx: int, cy: int, r: int, t: int, c: Color) -> void:
-	for y in range(cy - r - 1, cy + r + 2):
-		for x in range(cx - r - 1, cx + r + 2):
-			if x < 0 or y < 0 or x >= n or y >= n:
-				continue
-			var d := Vector2(x - cx, y - cy).length()
-			if absf(d - r) <= t * 0.5:
-				img.set_pixel(x, y, c)
-
-
-static func _line(img: Image, n: int, x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
-	var steps := maxi(absi(x1 - x0), absi(y1 - y0))
-	for i in range(steps + 1):
-		var t := float(i) / float(maxi(steps, 1))
-		var x := int(round(lerpf(float(x0), float(x1), t)))
-		var y := int(round(lerpf(float(y0), float(y1), t)))
-		if x >= 0 and y >= 0 and x < n and y < n:
-			img.set_pixel(x, y, c)
-
+	_cam_btn.icon = HudIcons.pixel(kind)
 
 func _build_side_buttons(root: Control) -> void:
 	var box := HBoxContainer.new()
@@ -456,7 +372,7 @@ func _build_side_buttons(root: Control) -> void:
 	var whistle := _make_button(box, "TOOT", BTN_STEEL, Vector2(110, 110), 26)
 	whistle.pressed.connect(func() -> void: whistle_pressed.emit())
 	_cam_btn = _make_button(box, "", BTN_STEEL, Vector2(110, 110), 26)
-	_cam_btn.icon = _pixel_icon("chase")
+	_cam_btn.icon = HudIcons.pixel("chase")
 	_cam_btn.expand_icon = true
 	_cam_btn.pressed.connect(func() -> void: camera_pressed.emit())
 	_place_rect(box, Vector2(0, 1), box.get_combined_minimum_size(), Vector2(18, 18))
@@ -658,7 +574,7 @@ func set_contracts(offered: Array) -> void:
 		b.add_child(row)
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var ic := TextureRect.new()
-		ic.texture = _icon_texture(String(o.get("icon", "passenger")))
+		ic.texture = HudIcons.texture(String(o.get("icon", "passenger")))
 		ic.custom_minimum_size = Vector2(46, 46)
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		row.add_child(ic)
@@ -707,7 +623,7 @@ func _mini_count(icon_kind: String, n: int, color: Color) -> HBoxContainer:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	var ic := TextureRect.new()
-	ic.texture = _icon_texture(icon_kind)
+	ic.texture = HudIcons.texture(icon_kind)
 	ic.custom_minimum_size = Vector2(20, 20)
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	box.add_child(ic)
@@ -817,330 +733,38 @@ func set_modal(open: bool) -> void:
 
 ## ---- finale: the line is complete ------------------------------------------
 
-var _finale_panel: PanelContainer = null
-var _finale_layer: CanvasLayer = null
+var _finale: FinaleCard = null
 
 
-## One proud card when all five missions land: who they became, what it
-## earned, and where the Yard chalkboard remembers it. Temporary by choice —
-## a game for small hands should end warm, not mid-sentence.
 func show_finale(stats: Dictionary) -> void:
-	if _finale_layer == null:
-		_finale_layer = CanvasLayer.new()
-		_finale_layer.layer = 70   # above intros, briefings and benches alike
-		add_child(_finale_layer)
-	if _finale_panel == null:
-		_finale_panel = PanelContainer.new()
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.1, 0.12, 0.16, 0.96)
-		sb.corner_radius_top_left = 22
-		sb.corner_radius_top_right = 22
-		sb.corner_radius_bottom_left = 22
-		sb.corner_radius_bottom_right = 22
-		sb.border_width_bottom = 6
-		sb.border_color = Color(1.0, 0.82, 0.3)
-		sb.content_margin_left = 34.0
-		sb.content_margin_right = 34.0
-		sb.content_margin_top = 24.0
-		sb.content_margin_bottom = 24.0
-		_finale_panel.add_theme_stylebox_override("panel", sb)
-		_finale_layer.add_child(_finale_panel)
-		_finale_panel.anchor_left = 0.5
-		_finale_panel.anchor_right = 0.5
-		_finale_panel.anchor_top = 0.5
-		_finale_panel.anchor_bottom = 0.5
-		_finale_panel.offset_left = -330.0
-		_finale_panel.offset_right = 330.0
-		_finale_panel.offset_top = -230.0
-		_finale_panel.offset_bottom = 230.0
-	_finale_panel.visible = true
-	for ch in _finale_panel.get_children():
-		ch.queue_free()
-	var box := VBoxContainer.new()
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 10)
-	_finale_panel.add_child(box)
-	var title := Label.new()
-	title.text = "THE LINE IS COMPLETE!"
-	title.add_theme_font_size_override("font_size", 44)
-	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.4))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var sub := Label.new()
-	sub.text = String(stats.get("sub", "Every mission, every friend, every stop."))
-	sub.add_theme_font_size_override("font_size", 22)
-	sub.add_theme_color_override("font_color", Color(0.85, 0.9, 0.96))
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(sub)
-	for line in stats.get("lines", []):
-		var l := Label.new()
-		l.text = String(line)
-		l.add_theme_font_size_override("font_size", 26)
-		l.add_theme_color_override("font_color", Color(0.95, 0.95, 0.9))
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(l)
-	var btn := Button.new()
-	btn.text = "KEEP RUNNING"
-	btn.custom_minimum_size = Vector2(320, 74)
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 28)
-	var bb := StyleBoxFlat.new()
-	bb.bg_color = BTN_GREEN
-	bb.corner_radius_top_left = 18
-	bb.corner_radius_top_right = 18
-	bb.corner_radius_bottom_left = 18
-	bb.corner_radius_bottom_right = 18
-	btn.add_theme_stylebox_override("normal", bb)
-	btn.pressed.connect(func() -> void:
-		if _finale_panel != null:
-			_finale_panel.visible = false)
-	box.add_child(btn)
-	_finale_panel.pivot_offset = Vector2(330.0, 230.0)
-	_finale_panel.scale = Vector2(0.6, 0.6)
-	_finale_panel.modulate.a = 0.0
-	var tw := create_tween()
-	tw.tween_property(_finale_panel, "modulate:a", 1.0, 0.25)
-	tw.parallel().tween_property(_finale_panel, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if _finale == null:
+		_finale = FinaleCard.new()
+		_finale.name = "FinaleCard"
+		add_child(_finale)
+	_finale.show_stats(stats)
 
 
 ## ---- settings: the gear, any time, top-right -------------------------------
 
-var _gear_layer: CanvasLayer = null
-var _gear_btn: Button = null
-var _settings_panel: PanelContainer = null
-var _sl_master: HSlider
-var _sl_engine: HSlider
-var _sl_music: HSlider
-var _btn_rounds: Button
-var _btn_quality: Button
-var _btn_hints: Button
+## The gear + card live in their own CanvasLayer class; the HUD re-emits its
+## changes and keeps the tutorial-hint switch because it owns the hint panel.
 var _hints_on := true
-const ROUND_CHOICES := [3, 5, 9]
-const ROUND_LABELS := ["Short (3)", "Standard (5)", "Marathon (9)"]
-const QUALITY_CYCLE := ["high", "medium", "low"]
+var _settings: SettingsPanel = null
 
 
 func ensure_settings_ui() -> void:
-	if _gear_layer != null:
-		return
-	_gear_layer = CanvasLayer.new()
-	_gear_layer.layer = 35   # above briefings and intros, below benches
-	add_child(_gear_layer)
-	_gear_btn = Button.new()
-	_gear_btn.custom_minimum_size = Vector2(64, 64)
-	_gear_btn.focus_mode = Control.FOCUS_NONE
-	_gear_btn.icon = _icon_texture("gears")
-	_gear_btn.expand_icon = true
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.12, 0.14, 0.18, 0.85)
-	sb.corner_radius_top_left = 18
-	sb.corner_radius_top_right = 18
-	sb.corner_radius_bottom_left = 18
-	sb.corner_radius_bottom_right = 18
-	_gear_btn.add_theme_stylebox_override("normal", sb)
-	_gear_btn.pressed.connect(func() -> void:
-		if _settings_panel == null:
-			_build_settings_panel()
-			_settings_panel.visible = true
-			_reflect_saved()
-		else:
-			_settings_panel.visible = not _settings_panel.visible)
-	_gear_layer.add_child(_gear_btn)
-	_gear_btn.anchor_left = 1.0
-	_gear_btn.anchor_top = 0.0
-	_gear_btn.offset_left = -78.0
-	_gear_btn.offset_right = -14.0
-	_gear_btn.offset_top = 14.0
-	_gear_btn.offset_bottom = 78.0
-
-
-func _build_settings_panel() -> void:
-	_settings_panel = PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.1, 0.12, 0.16, 0.97)
-	sb.corner_radius_top_left = 20
-	sb.corner_radius_top_right = 20
-	sb.corner_radius_bottom_left = 20
-	sb.corner_radius_bottom_right = 20
-	sb.border_width_bottom = 5
-	sb.border_color = Color(0.55, 0.75, 0.95)
-	sb.content_margin_left = 26.0
-	sb.content_margin_right = 26.0
-	sb.content_margin_top = 18.0
-	sb.content_margin_bottom = 18.0
-	_settings_panel.add_theme_stylebox_override("panel", sb)
-	_gear_layer.add_child(_settings_panel)
-	_settings_panel.anchor_left = 0.5
-	_settings_panel.anchor_right = 0.5
-	_settings_panel.anchor_top = 0.5
-	_settings_panel.anchor_bottom = 0.5
-	_settings_panel.offset_left = -300.0
-	_settings_panel.offset_right = 300.0
-	_settings_panel.offset_top = -260.0
-	_settings_panel.offset_bottom = 260.0
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	_settings_panel.add_child(box)
-	var title := Label.new()
-	title.text = "SETTINGS"
-	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	_sl_master = _slider_row(box, "Master volume")
-	_sl_engine = _slider_row(box, "Engine voice")
-	_sl_engine.max_value = 1.5   # headroom above the designed house level
-	_sl_music = _slider_row(box, "Music")
-	_btn_rounds = _choice_row(box, "Rounds", "Standard (5)")
-	_btn_quality = _choice_row(box, "Quality", "High")
-	_btn_hints = _choice_row(box, "Hints", "On")
-	var close := Button.new()
-	close.text = "DONE"
-	close.custom_minimum_size = Vector2(200, 60)
-	close.focus_mode = Control.FOCUS_NONE
-	close.add_theme_font_size_override("font_size", 24)
-	var cb := StyleBoxFlat.new()
-	cb.bg_color = BTN_GREEN
-	cb.corner_radius_top_left = 16
-	cb.corner_radius_top_right = 16
-	cb.corner_radius_bottom_left = 16
-	cb.corner_radius_bottom_right = 16
-	close.add_theme_stylebox_override("normal", cb)
-	close.pressed.connect(func() -> void: _settings_panel.visible = false)
-	box.add_child(close)
-	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-
-
-func _reflect_saved() -> void:
-	if _saved_st.is_empty():
-		return
-	_sl_master.value = clampf(float(_saved_st.get("master", 0.8)), 0.0, 1.0)
-	_sl_engine.value = clampf(float(_saved_st.get("engine", 1.0)), 0.0, 1.5)
-	_sl_music.value = clampf(float(_saved_st.get("music", 0.6)), 0.0, 1.0)
-	var rounds := int(_saved_st.get("rounds", 5))
-	var ri := ROUND_CHOICES.find(rounds)
-	_btn_rounds.text = ROUND_LABELS[ri] if ri >= 0 else "Standard (5)"
-	_btn_quality.text = String(_saved_st.get("quality", "high")).capitalize()
-	_btn_hints.text = "On" if bool(_saved_st.get("hints", true)) else "Off"
-	_wire_choice_buttons()
-
-
-func _slider_row(parent: Node, caption: String) -> HSlider:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	parent.add_child(row)
-	var l := Label.new()
-	l.text = caption
-	l.add_theme_font_size_override("font_size", 22)
-	l.custom_minimum_size = Vector2(200, 0)
-	row.add_child(l)
-	var sl := HSlider.new()
-	sl.min_value = 0.0
-	sl.max_value = 1.0
-	step_1(sl)
-	sl.custom_minimum_size = Vector2(280, 28)
-	sl.value_changed.connect(func(_v: float) -> void: _emit_settings())
-	row.add_child(sl)
-	return sl
-
-
-static func step_1(sl: HSlider) -> void:
-	sl.step = 0.01
-
-
-func _choice_row(parent: Node, caption: String, initial: String) -> Button:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	parent.add_child(row)
-	var l := Label.new()
-	l.text = caption
-	l.add_theme_font_size_override("font_size", 22)
-	l.custom_minimum_size = Vector2(200, 0)
-	row.add_child(l)
-	var b := Button.new()
-	b.text = initial
-	b.custom_minimum_size = Vector2(280, 44)
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 20)
-	var bs := StyleBoxFlat.new()
-	bs.bg_color = Color(0.2, 0.24, 0.3)
-	bs.corner_radius_top_left = 12
-	bs.corner_radius_top_right = 12
-	bs.corner_radius_bottom_left = 12
-	bs.corner_radius_bottom_right = 12
-	b.add_theme_stylebox_override("normal", bs)
-	row.add_child(b)
-	return b
-
-
-## Push saved settings into the widgets without firing changes back.
-var _saved_st := {}
+	if _settings == null:
+		_settings = SettingsPanel.new()
+		_settings.name = "SettingsPanel"
+		add_child(_settings)
+		_settings.settings_changed.connect(func(changes: Dictionary) -> void:
+			settings_changed.emit(changes))
+	_settings.ensure()
 
 
 func apply_settings(st: Dictionary) -> void:
-	_saved_st = st.duplicate(true)
-	if _sl_master == null:
-		return
-	_sl_master.block_signals = true
-	_sl_engine.block_signals = true
-	_sl_music.block_signals = true
-	_sl_master.value = clampf(float(st.get("master", 0.8)), 0.0, 1.0)
-	_sl_engine.value = clampf(float(st.get("engine", 1.0)), 0.0, 1.5)
-	_sl_music.value = clampf(float(st.get("music", 0.6)), 0.0, 1.0)
-	_sl_master.block_signals = false
-	_sl_engine.block_signals = false
-	_sl_music.block_signals = false
-	var rounds := int(st.get("rounds", 5))
-	var ri := ROUND_CHOICES.find(rounds)
-	_btn_rounds.text = ROUND_LABELS[ri] if ri >= 0 else "Standard (5)"
-	_btn_quality.text = String(st.get("quality", "high")).capitalize()
-	_btn_hints.text = "On" if bool(st.get("hints", true)) else "Off"
-	_wire_choice_buttons()
-
-
-func _wire_choice_buttons() -> void:
-	if _btn_rounds.pressed.is_connected(_cycle_rounds):
-		return
-	_btn_rounds.pressed.connect(_cycle_rounds)
-	_btn_quality.pressed.connect(_cycle_quality)
-	_btn_hints.pressed.connect(_cycle_hints)
-
-
-func _cycle_rounds() -> void:
-	var i := ROUND_LABELS.find(_btn_rounds.text)
-	_btn_rounds.text = ROUND_LABELS[(i + 1) % ROUND_LABELS.size()]
-	_emit_settings()
-
-
-func _cycle_quality() -> void:
-	var cur := String(_btn_quality.text).to_lower()
-	var i := QUALITY_CYCLE.find(cur)
-	_btn_quality.text = QUALITY_CYCLE[(i + 1) % QUALITY_CYCLE.size()].capitalize()
-	_emit_settings()
-
-
-func _cycle_hints() -> void:
-	_btn_hints.text = "Off" if _btn_hints.text == "On" else "On"
-	_emit_settings()
-
-
-func _emit_settings() -> void:
-	if _sl_master == null:
-		return
-	var rounds := 5
-	for i in range(ROUND_CHOICES.size()):
-		if ROUND_LABELS[i] == _btn_rounds.text:
-			rounds = ROUND_CHOICES[i]
-	settings_changed.emit({
-		"master": _sl_master.value,
-		"engine": _sl_engine.value,
-		"music": _sl_music.value,
-		"rounds": rounds,
-		"quality": String(_btn_quality.text).to_lower(),
-		"hints": _btn_hints.text == "On",
-	})
+	ensure_settings_ui()
+	_settings.apply_settings(st)
 
 
 ## Tutorial-hint switch lives here so Main never has to know about panels.
@@ -1221,184 +845,7 @@ func set_station_task(text: String, icon := "") -> void:
 	_task_btn.visible = text != ""
 	if text != "":
 		_task_btn.text = text
-	_task_btn.icon = _icon_texture(icon) if icon != "" else null
-
-
-## Little pictograms beside station tasks so kids see WHAT a job is before
-## anyone reads a word. Drawn pixel-by-pixel: zero font/asset dependency.
-var _icon_cache := {}
-
-
-func _icon_texture(kind: String) -> Texture2D:
-	if _icon_cache.has(kind):
-		return _icon_cache[kind]
-	var img := Image.create(44, 44, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	match kind:
-		"passenger":
-			_icon_ticket(img)
-		"person":
-			_icon_person(img)
-		"crate":
-			_icon_crate(img)
-		"quarry":
-			_icon_stone(img)
-		"market":
-			_icon_stall(img)
-		"depot":
-			_icon_coal(img)
-		"vista":
-			_icon_view(img)
-		"freight":
-			_icon_crate(img)
-		"points":
-			_icon_points(img)
-		"yard":
-			_icon_yard(img)
-		"gears":
-			_icon_gears(img)
-		_:
-			_icon_star(img)
-	var tex := ImageTexture.create_from_image(img)
-	_icon_cache[kind] = tex
-	return tex
-
-
-static func _icon_person(img: Image) -> void:
-	var skin := Color(0.55, 0.85, 1.0)
-	var dark := Color(0.2, 0.4, 0.6)
-	# Head + shoulders silhouette, kid-simple.
-	for y in range(8, 20):
-		for x in range(16, 28):
-			if (x - 22) * (x - 22) + (y - 14) * (y - 14) < 36:
-				img.set_pixel(x, y, skin)
-	for y in range(22, 38):
-		for x in range(10, 34):
-			if absi(x - 22) <= (y - 22) + 4 and (y - 22) < 14:
-				img.set_pixel(x, y, dark if (x + y) % 2 == 0 else skin)
-
-
-static func _icon_ticket(img: Image) -> void:
-	var gold := Color(0.95, 0.8, 0.3)
-	var dark := Color(0.25, 0.2, 0.1)
-	for y in range(13, 31):
-		for x in range(6, 38):
-			# Notches bitten out of both short edges.
-			if absi(y - 22) > 6 and (x < 10 or x > 33):
-				continue
-			img.set_pixel(x, y, gold)
-	for hx in [14, 22, 30]:
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				img.set_pixel(hx + dx, 22 + dy, dark)
-
-
-static func _icon_stone(img: Image) -> void:
-	var grey := Color(0.62, 0.62, 0.66)
-	var dark := Color(0.4, 0.4, 0.44)
-	for y in range(8, 36):
-		for x in range(8, 36):
-			var d := absi(x - 22) + absi(y - 22)
-			if d < 14:
-				img.set_pixel(x, y, grey if d < 11 else dark)
-
-
-static func _icon_stall(img: Image) -> void:
-	var red := Color(0.85, 0.35, 0.4)
-	var white := Color(0.95, 0.95, 0.92)
-	for y in range(10, 20):
-		for x in range(6, 38):
-			img.set_pixel(x, y, white if ((x / 4) % 2 == 0) else red)
-	for lx in [9, 33]:
-		for y in range(20, 36):
-			img.set_pixel(lx, y, Color(0.5, 0.35, 0.2))
-			img.set_pixel(lx + 1, y, Color(0.5, 0.35, 0.2))
-
-
-static func _icon_coal(img: Image) -> void:
-	var black := Color(0.16, 0.16, 0.18)
-	for c in [[16, 28, 7], [28, 28, 7], [22, 18, 7]]:
-		for y in range(c[1] - c[2], c[1] + c[2]):
-			for x in range(c[0] - c[2], c[0] + c[2]):
-				if (x - c[0]) * (x - c[0]) + (y - c[1]) * (y - c[1]) <= c[2] * c[2]:
-					img.set_pixel(x, y, black)
-	img.set_pixel(22, 16, Color.WHITE)
-	img.set_pixel(21, 16, Color.WHITE)
-	img.set_pixel(23, 16, Color.WHITE)
-
-
-static func _icon_view(img: Image) -> void:
-	var green := Color(0.4, 0.72, 0.4)
-	var sun := Color(0.98, 0.85, 0.35)
-	for y in range(24, 34):
-		for x in range(6, 38):
-			if (x - 15) * (x - 15) + (y - 40) * (y - 40) < 26 * 26 or (x - 30) * (x - 30) + (y - 42) * (y - 42) < 24 * 24:
-				img.set_pixel(x, y, green)
-	for y in range(8, 16):
-		for x in range(8, 16):
-			if (x - 12) * (x - 12) + (y - 12) * (y - 12) < 16:
-				img.set_pixel(x, y, sun)
-
-
-static func _icon_crate(img: Image) -> void:
-	var tan := Color(0.72, 0.52, 0.3)
-	var dark := Color(0.45, 0.3, 0.16)
-	for y in range(8, 36):
-		for x in range(8, 36):
-			img.set_pixel(x, y, tan)
-	for t in range(0, 28):
-		img.set_pixel(8 + t, 8 + t, dark)
-		img.set_pixel(35 - t, 8 + t, dark)
-		img.set_pixel(8 + t, 35 - t, dark)
-		img.set_pixel(35 - t, 35 - t, dark)
-
-
-static func _icon_points(img: Image) -> void:
-	var steel := Color(0.55, 0.57, 0.6)
-	var red := Color(0.8, 0.2, 0.15)
-	for y in range(10, 34):
-		for x in range(20, 25):
-			img.set_pixel(x, y, steel)
-	for y in range(6, 14):
-		for x in range(18, 27):
-			if (x - 22) * (x - 22) + (y - 10) * (y - 10) < 20:
-				img.set_pixel(x, y, red)
-	for x in range(14, 31):
-		img.set_pixel(x, 34, steel)
-		img.set_pixel(x, 35, steel)
-
-
-static func _icon_yard(img: Image) -> void:
-	var gold := Color(0.95, 0.8, 0.3)
-	for y in range(8, 36):
-		for x in range(8, 36):
-			var d := sqrt(float((x - 22) * (x - 22) + (y - 22) * (y - 22)))
-			if d > 10.0 and d < 14.0:
-				img.set_pixel(x, y, gold)
-	for y in range(20, 34):
-		img.set_pixel(22, y, gold)
-		img.set_pixel(23, y, gold)
-	img.set_pixel(24, 30, gold)
-	img.set_pixel(25, 30, gold)
-
-
-static func _icon_gears(img: Image) -> void:
-	var steel := Color(0.75, 0.79, 0.85)
-	_ring(img, 44, 22, 22, 11, 4, steel)
-	_fill_circle(img, 44, 22, 22, 4, Color(0.12, 0.14, 0.18))
-	for a in range(8):
-		var ang := float(a) / 8.0 * TAU
-		var tx := int(22 + cos(ang) * 16.0)
-		var ty := int(22 + sin(ang) * 16.0)
-		_fill_rect(img, 44, tx - 3, ty - 3, tx + 4, ty + 4, steel)
-
-
-static func _icon_star(img: Image) -> void:
-	var white := Color(0.95, 0.95, 0.9)
-	for y in range(6, 38):
-		for x in range(6, 38):
-			if absi(x - 22) + absi(y - 22) < 16:
-				img.set_pixel(x, y, white)
+	_task_btn.icon = HudIcons.texture(icon) if icon != "" else null
 
 
 ## UI accent follows the chosen train's livery.
@@ -1425,7 +872,7 @@ func update(payload: Dictionary) -> void:
 	if job_key != _job_key:
 		_job_key = job_key
 		var jicon := String(payload.get("job_icon", ""))
-		_job_icon.texture = _icon_texture(jicon) if jicon != "" else null
+		_job_icon.texture = HudIcons.texture(jicon) if jicon != "" else null
 		_job_icon.visible = jicon != ""
 	_job_row.visible = _job_label.text != ""
 	set_bar("rank", float(payload.get("rank_ratio", 0.0)))
