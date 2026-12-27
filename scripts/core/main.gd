@@ -72,7 +72,9 @@ var _travellers: Array = []    # Named riders: Pip the parrot, the puppy...
 var _spinners: Array = []      # Windmills whose sails Main turns each frame
 var _clouds: Clouds = null     # Lazy sky traffic overhead
 var _playtest: PlaytestMenu = null
-var _cele_idx := 0
+## Temporary QA bench (scripts/core/playtest_bench.gd + ui/playtest_menu.gd).
+const PlaytestBenchScript := preload("res://scripts/core/playtest_bench.gd")
+var _bench = null
 var _splash: SplashScreen = null
 var _fps_probe := 0.0
 var _finale_shown := false
@@ -127,6 +129,7 @@ var _idle_fined := false
 
 func _ready() -> void:
 	_rng.seed = 20261225
+	_bench = PlaytestBenchScript.new(self)
 	# Cap the frame rate: a stationary scene should not burn the battery/CPU.
 	Engine.max_fps = 60
 	# Software rasterisers (llvmpipe & friends) choke at 60fps and heat up:
@@ -2107,7 +2110,7 @@ func _start_game() -> void:
 	_intro_active = false
 	intro.hide_screen()
 	_showroom.visible = false
-	_apply_dev_placement()
+	_bench.apply_dev_placement()
 	var head := train.head()
 	var fwd := -head.global_basis.z
 	fwd.y = 0.0
@@ -2210,234 +2213,10 @@ static func _kind_color(kind: String) -> Color:
 	return Color.WHITE
 
 
-## ---- play test bench ------------------------------------------------------
-## One tap per discrete feature: the bench either teleports the train into
-## the exact situation or fires the subsystem directly. Temporary by design.
-
+## The bench menu emits an id; hide it and forward to the QA helper.
 func _on_playtest_feature(id: String) -> void:
 	_playtest.hide_menu()
-	match id:
-		"task_passenger":
-			_pt_visit_kind("passenger")
-		"task_quarry":
-			_pt_visit_kind("quarry")
-		"task_market":
-			_pt_visit_kind("market")
-		"task_depot":
-			_pt_visit_kind("depot")
-		"task_vista":
-			_pt_visit_kind("vista")
-		"task_freight":
-			_pt_visit_kind("freight")
-		"stop_clean":
-			_pt_stop_at("central", 0.0)
-		"stop_off":
-			_pt_stop_wide()
-		"whistle":
-			_pt_enter_run()
-			_pt_stop_at("central", -2.0)
-			_on_whistle()
-		"cameras":
-			_on_camera()
-		"pip_ride":
-			_pt_pip_ride()
-		"pip_deliver":
-			_pt_pip_ride()
-			# Slow renderers run sim time slower than wall time; give the first stop
-			# room to finish its dwell before hopping on.
-			get_tree().create_timer(3.6).timeout.connect(func() -> void: _pt_visit_station("central"))
-		"puppy_deliver":
-			_pt_visit_station("bramley")
-			get_tree().create_timer(3.6).timeout.connect(func() -> void: _pt_visit_station("market"))
-		"crew_cheer":
-			_pt_crew_cheer()
-		"turntable":
-			_pt_turntable()
-		"contract":
-			_pt_contract()
-		"record":
-			economy.add_record(maxi(scoring.score, 90), economy.coins, scoring.rank_name())
-			economy.save_game()
-			_refresh_yard_board()
-			hud.toast("Record chalked up on the yard board!", Color(0.8, 0.9, 1.0))
-		"celebrate":
-			var samples := [
-				["PERFECT STOP!", Color(0.6, 1.0, 0.7)],
-				["BULLSEYE! +15", Color(1.0, 0.85, 0.3)],
-				["CONTRACT COMPLETE!", Color(0.7, 0.95, 1.0)],
-				["MISSION COMPLETE!", Color(0.95, 0.7, 1.0)],
-			]
-			var pick: Array = samples[_cele_idx % samples.size()]
-			_cele_idx += 1
-			hud.celebrate(String(pick[0]), pick[1])
-			audio.play("victory")
-		"coins":
-			economy.add_coins(25)
-			audio.play("chime")
-			hud.toast("Play test: +25 coins.", Color(1.0, 0.95, 0.6))
-		"shop":
-			hud.toggle_shop()
-		"map":
-			if _intro_active:
-				_pt_enter_run()  # starts the game; its briefing is the map
-			elif not _map_open:
-				_show_briefing()
-		_:
-			hud.toast("Unknown bench item: %s" % id, Color(0.9, 0.6, 0.6))
-
-
-## The bench only makes sense inside a live run; bridge the doors for it.
-func _pt_enter_run() -> void:
-	if _intro_active:
-		_start_game()
-	elif _map_open:
-		_on_begin_run()
-
-
-func _pt_visit_station(sid: String) -> void:
-	_pt_enter_run()
-	var meta := _station_meta_by_id(sid)
-	if meta.is_empty():
-		return
-	_enter_route(String(meta.route), float(meta.s_stop) - 1.5, 1)
-	train.sim.v = 0.0
-	_mode = "run"  # leaving a parked yard must not strand the bench in park
-	# Anyone waiting here hops aboard at once — the bench never waits on dwells.
-	for t in _travellers:
-		var tr := t as Traveller
-		if not tr.aboard and tr.home_id == String(sid):
-			tr.machine.start()  # fresh cycle, memories kept: dock is heard
-			tr.machine.send("dock")
-	hud.toast("Play test — %s" % String(meta.name), Color(0.8, 0.9, 1.0))
-
-
-func _pt_visit_kind(kind: String) -> void:
-	# Prefer the campaign's current goal when it is this kind of stop, so the
-	# bench can walk the mission chain (e.g. ENJOY THE VIEW -> Moor View Point).
-	var goal := campaign.current_goal()
-	var gmeta := _station_meta_by_id(goal)
-	if not gmeta.is_empty() and String(gmeta.get("kind", "")) == kind:
-		_pt_visit_station(goal)
-		return
-	for st in _stations:
-		if String(st.meta.kind) == kind:
-			_pt_visit_station(String(st.meta.id))
-			return
-	hud.toast("No %s stop on the line yet." % kind, Color(0.9, 0.75, 0.6))
-
-
-## Drop the train at a stop, `offset` metres from the mark, dead still.
-func _pt_stop_at(sid: String, offset: float) -> void:
-	_pt_enter_run()
-	var meta := _station_meta_by_id(sid)
-	if meta.is_empty():
-		return
-	_enter_route(String(meta.route), float(meta.s_stop) + offset, 1)
-	train.sim.v = 0.0
-	_mode = "run"
-
-
-## Park somewhere genuinely mid-line: the discipline demo needs empty air.
-func _pt_stop_wide() -> void:
-	_pt_enter_run()
-	var best_s := curve.length * 0.25
-	var best_gap := -1e9
-	var s := 0.0
-	while s < curve.length:
-		var gap := 1e9
-		for st in _stations:
-			var d := absf(LineCurve.wrapped_delta(s, float(st.meta.s_stop), curve.length)) \
-				- float(st.logic.zone_half)
-			gap = minf(gap, d)
-		if gap > best_gap:
-			best_gap = gap
-			best_s = s
-		s += 4.0
-	_enter_route("main", best_s, 1)
-	train.sim.v = 0.0
-	_mode = "run"
-	hud.toast("Play test — stranded mid-line; watch the manners meter.", Color(0.85, 0.9, 1.0))
-
-
-func _pt_pip_ride() -> void:
-	_pt_enter_run()
-	var ry: RailNetwork.Route = net.route("north")
-	if ry == null:
-		return
-	_enter_route("north", ry.turntable_s, 1)
-	train.sim.v = 0.0
-	_park_at_terminus()
-	hud.toast("Play test — Pip should hop aboard at Minehead.", Color(0.8, 0.9, 1.0))
-
-
-func _pt_crew_cheer() -> void:
-	for c in _all_folk():
-		var ch := c as Character
-		ch.machine.send("whistle")
-		if ch.machine.machine_id == "townsfolk":
-			ch._face_train({"pos": train.head().global_position})
-	hud.toast("Everyone says hello back!", Color(0.7, 1.0, 0.7))
-
-
-func _pt_turntable() -> void:
-	if _mode != "parked":
-		_pt_pip_ride()
-	_turntable_depart()
-
-
-func _pt_contract() -> void:
-	_pt_enter_run()
-	var comp: Variant = missions.on_delivery("market", 0, 3)
-	if comp != null:
-		economy.add_coins(int(comp.coins))
-		scoring.add_contract_points(int(comp.points))
-		hud.toast("%s +%d coins" % [String(comp.text), int(comp.coins)], Color(1.0, 0.95, 0.6))
-	else:
-		economy.add_coins(15)
-		scoring.adjust(10)
-		hud.toast("No live contract — payout simulated: +15c, +10 pts.", Color(1.0, 0.95, 0.6))
-	hud.celebrate("CONTRACT COMPLETE!", Color(0.7, 0.95, 1.0))
-	audio.play("victory")
-
-
-## Debug helper: MINITRAINS_DEV=junction|north|yard pre-places the train so
-## visual checks of the rail system don't need minute-long drives.
-func _apply_dev_placement() -> void:
-	if not OS.has_environment("MINITRAINS_DEV"):
-		return
-	match OS.get_environment("MINITRAINS_DEV"):
-		"junction":
-			train.sim.s = fposmod(_junction_s - 12.0, curve.length)
-			train.sim.v = 3.5
-		"divert":
-			_switch_aligned = true
-			train.sim.s = fposmod(_junction_s - 10.0, curve.length)
-			train.sim.v = 5.0
-		"north":
-			var r: RailNetwork.Route = net.route("north")
-			if r != null:
-				_enter_route("north", r.curve.length * 0.4, 1)
-				train.sim.v = 8.0
-		"yard":
-			var ry: RailNetwork.Route = net.route("north")
-			if ry != null:
-				_enter_route("north", ry.turntable_s, 1)
-				train.sim.v = 0.0
-				_park_at_terminus()
-		"rejoin":
-			var rj: RailNetwork.Route = net.route("north")
-			if rj != null:
-				_enter_route("north", 6.0, -1)
-				train.sim.v = 3.0
-		"crossing":
-			train.sim.s = fposmod(_crossing_s - 10.0, curve.length)
-			train.sim.v = 4.0
-		"river":
-			var rm := _station_meta_by_id("north_4")
-			var rn: RailNetwork.Route = net.route("north")
-			if rn != null and not rm.is_empty():
-				_enter_route("north", float(rm.s_stop) + 42.0, -1)
-				train.sim.v = 0.0
+	_bench.feature(id)
 
 
 func _rebuild_consist() -> void:
