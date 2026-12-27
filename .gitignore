@@ -2,3 +2,5 @@
 *.tmp
 shot*.png
 shot*.png.import
+build/
+dist/

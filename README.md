@@ -50,6 +50,26 @@ xvfb-run -a -s "-screen 0 1280x854x24" godot --path . &
 sleep 6 && import -window root shot.png
 ```
 
+
+## Downloads & releases
+
+Tagged builds are produced by GitHub Actions (`.github/workflows/release.yml`):
+push a tag like `v0.1.0` and a GitHub Release appears with ready-to-play
+downloads:
+
+- `MiniTrains-linux-x86_64.zip` — single-file Linux build (`chmod +x`, run)
+- `MiniTrains-windows-x86_64.zip` — Windows build (run `MiniTrains.exe`)
+
+Manual runs from the Actions tab upload the same zips as workflow artefacts
+without publishing a release. Export settings live in `export_presets.cfg`
+(Godot 4.8, GL Compatibility renderer, PCK embedded in the executable).
+
+Build the same artefacts locally with the installed export templates:
+
+```bash
+tools/build_release.sh     # writes dist/MiniTrains-*.zip
+```
+
 ## Architecture (the simple version)
 
 - **One curve is the world.** `LineCurve` (Catmull-Rom through

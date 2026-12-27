@@ -799,7 +799,7 @@ func _test_fsm() -> void:
 	check(broken.path == ["off_duty"], "stale save falls back to initial")
 	# Custom guards by name behave like data-driven predicates.
 	var gdef := def.duplicate(true)
-	gdef.states.watching.on.train_near.guard = "is_slow"
+	gdef["states"]["on_duty"]["states"]["watching"]["on"]["train_near"]["guard"] = "is_slow"
 	var gm := FsmMachine.build("keeper2", gdef)
 	gm.register_guard("is_slow", func(machine: FsmMachine, ctx: Dictionary) -> bool:
 		return float(ctx.get("speed", 99.0)) < 4.0)

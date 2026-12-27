@@ -1,0 +1,98 @@
+name: Build & Release
+
+# Push a tag like v0.1.0 to publish a downloadable GitHub Release.
+# Manual runs (Actions -> Run workflow) build the same artefacts and upload
+# them as workflow artefacts without publishing a release.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8-stable"      # matches Godot_v4.8-stable_* release assets
+  GODOT_DIR_NAME: "4.8.stable"     # template folder name Godot looks for
+
+jobs:
+  build:
+    name: Export Linux + Windows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} and export templates
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -fsSL -o /tmp/godot.zip "${BASE}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          GODOT_BIN="/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          curl -fsSL -o /tmp/templates.tpz "${BASE}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_DIR_NAME}"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp /tmp/templates/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_DIR_NAME}/"
+          "$GODOT_BIN" --version
+
+      - name: Import project
+        run: "$GODOT_BIN" --headless --path . --import
+
+      - name: Smoke tests
+        run: "$GODOT_BIN" --headless --path . -s tests/smoke_test.gd
+
+      - name: Export Linux
+        run: |
+          set -euo pipefail
+          mkdir -p build/linux
+          "$GODOT_BIN" --headless --path . --export-release "Linux" build/linux/MiniTrains.x86_64
+          chmod +x build/linux/MiniTrains.x86_64
+
+      - name: Export Windows
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows
+          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" build/windows/MiniTrains.exe
+
+      - name: Package downloads
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp build/linux/MiniTrains.x86_64 dist/MiniTrains.x86_64
+          cat > dist/README-linux.txt <<'EOF'
+          Mini Trains (Linux x86_64)
+          1. Make MiniTrains.x86_64 executable: chmod +x MiniTrains.x86_64
+          2. Run it: ./MiniTrains.x86_64
+          Requires OpenGL 3.3 (gl_compatibility renderer). Gamepad/mouse/touch supported.
+          EOF
+          (cd dist && zip -q MiniTrains-linux-x86_64.zip MiniTrains.x86_64 README-linux.txt)
+          rm -f dist/MiniTrains.x86_64 dist/README-linux.txt
+          cat > dist/README-windows.txt <<'EOF'
+          Mini Trains (Windows x86_64)
+          1. Unzip the folder.
+          2. Run MiniTrains.exe
+          Requires OpenGL 3.3 (gl_compatibility renderer). Mouse/touch supported.
+          EOF
+          cp build/windows/MiniTrains.exe dist/MiniTrains.exe
+          (cd dist && zip -q MiniTrains-windows-x86_64.zip MiniTrains.exe README-windows.txt)
+          rm -f dist/MiniTrains.exe dist/README-windows.txt
+          ls -lh dist/
+
+      - name: Upload workflow artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiniTrains-${{ github.ref_name || github.sha }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true
