@@ -40,10 +40,10 @@ jobs:
           "$GODOT_BIN" --version
 
       - name: Import project
-        run: "$GODOT_BIN" --headless --path . --import
+        run: '"$GODOT_BIN" --headless --path . --import'
 
       - name: Smoke tests
-        run: "$GODOT_BIN" --headless --path . -s tests/smoke_test.gd
+        run: '"$GODOT_BIN" --headless --path . -s tests/smoke_test.gd'
 
       - name: Export Linux
         run: |
@@ -63,21 +63,21 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           cp build/linux/MiniTrains.x86_64 dist/MiniTrains.x86_64
-          cat > dist/README-linux.txt <<'EOF'
-          Mini Trains (Linux x86_64)
-          1. Make MiniTrains.x86_64 executable: chmod +x MiniTrains.x86_64
-          2. Run it: ./MiniTrains.x86_64
-          Requires OpenGL 3.3 (gl_compatibility renderer). Gamepad/mouse/touch supported.
-          EOF
+          printf '%s\n' \
+            'Mini Trains (Linux x86_64)' \
+            '1. Make MiniTrains.x86_64 executable: chmod +x MiniTrains.x86_64' \
+            '2. Run it: ./MiniTrains.x86_64' \
+            'Requires OpenGL 3.3 (gl_compatibility renderer). Mouse/touch supported.' \
+            > dist/README-linux.txt
           (cd dist && zip -q MiniTrains-linux-x86_64.zip MiniTrains.x86_64 README-linux.txt)
           rm -f dist/MiniTrains.x86_64 dist/README-linux.txt
-          cat > dist/README-windows.txt <<'EOF'
-          Mini Trains (Windows x86_64)
-          1. Unzip the folder.
-          2. Run MiniTrains.exe
-          Requires OpenGL 3.3 (gl_compatibility renderer). Mouse/touch supported.
-          EOF
           cp build/windows/MiniTrains.exe dist/MiniTrains.exe
+          printf '%s\n' \
+            'Mini Trains (Windows x86_64)' \
+            '1. Unzip the folder.' \
+            '2. Run MiniTrains.exe' \
+            'Requires OpenGL 3.3 (gl_compatibility renderer). Mouse/touch supported.' \
+            > dist/README-windows.txt
           (cd dist && zip -q MiniTrains-windows-x86_64.zip MiniTrains.exe README-windows.txt)
           rm -f dist/MiniTrains.exe dist/README-windows.txt
           ls -lh dist/
