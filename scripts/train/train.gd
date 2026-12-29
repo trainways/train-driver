@@ -28,6 +28,10 @@ var pax_cap := 0
 var cargo_cap := 0
 
 var _units: Array = []        # [{node, def, len, kind, center_back}]
+## Line the train just left, so a tail still behind the points can follow it
+## instead of bunching at an open route's start (see set_tail_join).
+var _tail_curve: LineCurve = null
+var _tail_join_s := 0.0
 var _smoke: GPUParticles3D = null
 var _smoke_mat: ParticleProcessMaterial = null
 var _pop_label: Label3D = null
@@ -291,19 +295,41 @@ func step(delta: float) -> void:
 	_update_pop(delta)
 
 
+## Main calls this when switching routes at a junction: trailing vehicles
+## that would fall behind an open route's start follow the line we just left
+## (measured back from `join_s`) instead of clamping at arc length 0.
+## Passing a null curve clears the memory.
+func set_tail_join(prev_curve: LineCurve, join_s: float) -> void:
+	_tail_curve = prev_curve
+	_tail_join_s = join_s
+
+
 func _place_units() -> void:
 	for u in _units:
 		# Coaches trail behind the head along the direction of travel.
 		var cs := sim.s - float(u.center_back) * sim.dir
+		var fr: Dictionary
 		if curve.closed and curve.length > 1e-6:
 			cs = fposmod(cs, curve.length)
+			fr = curve.frame_at(cs)
+		elif cs < 0.0 and sim.dir > 0 and _tail_curve != null and _tail_curve != curve:
+			# Still behind the points, on the route we just turned off: a
+			# long consist spans the junction for a moment instead of
+			# leaving its trucks heaped at the branch's first metre.
+			var ts := _tail_join_s + cs
+			if _tail_curve.closed and _tail_curve.length > 1e-6:
+				ts = fposmod(ts, _tail_curve.length)
+			else:
+				ts = clampf(ts, 0.0, _tail_curve.length)
+			fr = _tail_curve.frame_at(ts)
 		else:
 			cs = clampf(cs, 0.0, curve.length)
-		var fr := curve.frame_at(cs)
+			fr = curve.frame_at(cs)
 		var node := u.node as Node3D
-		node.global_position = fr.pos + Vector3.UP * RAIL_TOP
+		# The Train root stays at the world origin, so local = world here.
+		node.position = (fr.pos as Vector3) + Vector3.UP * RAIL_TOP
 		# Face the way we are actually travelling (turntable reversals flip us).
-		node.global_basis = _basis_from_fwd((fr.tangent as Vector3) * float(sim.dir))
+		node.basis = _basis_from_fwd((fr.tangent as Vector3) * float(sim.dir))
 
 
 static func _basis_from_fwd(fwd: Vector3) -> Basis:

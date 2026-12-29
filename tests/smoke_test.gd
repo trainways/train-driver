@@ -67,6 +67,8 @@ func _init() -> void:
 	_test_bake()
 	_group("engine voice")
 	_test_engine_noise()
+	_group("junction tail")
+	_test_branch_tail()
 	_group("settings & rounds")
 	_test_settings_and_rounds()
 	_group("HUD pictograms")
@@ -1327,6 +1329,25 @@ func _test_engine_noise() -> void:
 	var h1 := EngineNoise._render_hiss(0.9, 0.9, 9)
 	check_near(h0, h1, 1e-6, "hiss loop point is seamless")
 	check(absf(EngineNoise._render_hiss(0.3, 0.9, 9)) > 0.0, "hiss actually makes sound")
+	# Train rhythm layers: every power type has a beat loop plus the rail-joint
+	# clack layer, all seamless, deterministic and actually rhythmic.
+	for fn in ["_render_chuff", "_render_diesel", "_render_electric", "_render_rocket", "_render_clack"]:
+		var cb := Callable(EngineNoise, fn)
+		check_near(cb.call(0.07, 1.0, 11), cb.call(0.07, 1.0, 11), 1e-9, "%s renders identically every time" % fn)
+		check_near(cb.call(0.0, 1.0, 11), cb.call(1.0, 1.0, 11), 1e-6, "%s loop point is seamless" % fn)
+		var sq := 0.0
+		for i in range(240):
+			var v: float = cb.call(float(i) / 240.0, 1.0, 11)
+			sq += v * v
+		check(sq > 0.2, "%s actually makes sound (energy %.2f)" % [fn, sq])
+	# Steam chuffs land on the beat and leave air before the next one.
+	check(absf(EngineNoise._render_chuff(0.03, 1.0, 11)) > 0.15, "steam chuff hits on the beat")
+	check(absf(EngineNoise._render_chuff(0.225, 1.0, 11)) < 0.01, "steam chuff rests before the next beat")
+	check(absf(EngineNoise._render_chuff(0.28, 1.0, 11)) > 0.15, "next chuff arrives a beat later")
+	check(absf(EngineNoise._render_diesel(0.02, 1.0, 13)) > 0.3, "diesel throb hits on the beat")
+	check(absf(EngineNoise._render_diesel(0.2, 1.0, 13)) < 0.05, "diesel throb rests between beats")
+	check(absf(EngineNoise._render_clack(0.004, 1.0, 21)) > 0.05, "rail clack clicks")
+	check(absf(EngineNoise._render_clack(0.3, 1.0, 21)) < 0.001, "rail clack is silent between joints")
 
 
 # --------------------------------------------------- settings & round lengths
@@ -1411,3 +1432,53 @@ func _test_notice_lane() -> void:
 	check(not lane.advance(0.016) == "show", "empty lane stays quiet")
 	lane2.clear()
 	check(lane2.current.is_empty() and lane2.pending.is_empty(), "clear empties the lane (menus get a clean slate)")
+
+
+## Entering the open Minehead branch at its start: the tail must follow the
+## main line back from the points, not clamp at the branch's first metre.
+func _test_branch_tail() -> void:
+	var net := RailNetwork.build(_json("res://data/network.json"))
+	var main_r: RailNetwork.Route = net.route("main")
+	var north_r: RailNetwork.Route = net.route("north")
+	var loco_json := _json("res://data/locomotives.json")
+	var tr := Train.new()
+	tr.setup(main_r.curve, {"locomotive": "rosie", "carriages": 2, "wagons": 2}, loco_json.get("cars", []), loco_json, Color.WHITE)
+	check(tr._units.size() == 5, "consist has loco + 2 coaches + 2 wagons")
+	var join_s: float = main_r.curve.nearest_s(north_r.curve.point_at(0.0))
+	# Cross the points: head 2 m up the branch, tail still behind the junction.
+	tr.curve = north_r.curve
+	tr.sim.loop_length = north_r.curve.length
+	tr.sim.closed = false
+	tr.sim.dir = 1
+	tr.sim.s = 2.0
+	tr.sim.v = 5.0
+	tr.set_tail_join(main_r.curve, join_s)
+	tr.step(0.016)
+	var tail := tr.tail()
+	var nearest_main: float = main_r.curve.nearest_s(tail.position)
+	var off_main: float = tail.position.distance_to(main_r.curve.point_at(nearest_main))
+	check(off_main < 0.5, "tail still rides the main line behind the points (%.2f m off)" % off_main)
+	var heaped := 0
+	var branch_start := north_r.curve.point_at(0.0)
+	for u in tr._units:
+		if String(u.kind) == "loco":
+			continue
+		if (u.node as Node3D).position.distance_to(branch_start) < 1.5:
+			heaped += 1
+	check(heaped <= 1, "no truck heap at the branch start (only the one crossing the seam, got %d)" % heaped)
+	# Drive well clear of the junction: the whole train follows the branch.
+	tr.sim.s = 45.0
+	tr.step(0.016)
+	var on_branch := 0
+	for u in tr._units:
+		var p := (u.node as Node3D).position
+		var nb: float = north_r.curve.nearest_s(p)
+		if p.distance_to(north_r.curve.point_at(nb)) < 0.6:
+			on_branch += 1
+	check(on_branch == 5, "whole train on the branch once clear of the points (got %d/5)" % on_branch)
+	# Without the memory (old behaviour) the whole tail would be clamped.
+	tr.set_tail_join(null, 0.0)
+	tr.sim.s = 2.0
+	tr.step(0.016)
+	check((tr._units[4].node as Node3D).position.distance_to(branch_start) < 0.5, "clearing the memory restores clamped placement")
+	tr.free()

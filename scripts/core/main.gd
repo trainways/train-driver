@@ -536,7 +536,13 @@ func _tick_run(dt: float) -> void:
 				var to_s := 0.0
 				if not net.links.is_empty():
 					to_s = (net.links[0] as RailNetwork.Link).to_s
-				_enter_route("north", to_s, 1)
+				# Where the branch's first metre sits on the main line: the
+				# tail follows the main back from here until it clears the points.
+				var join_s := _junction_s
+				var north_r: RailNetwork.Route = net.route("north")
+				if north_r != null:
+					join_s = curve.nearest_s(north_r.curve.point_at(to_s))
+				_enter_route("north", to_s, 1, curve, join_s)
 				hud.toast("Points taken — onto the Minehead branch!", Color(0.8, 1.0, 0.8))
 				audio.play("chime")
 		_prev_ahead = ahead
@@ -565,7 +571,7 @@ func _tick_run(dt: float) -> void:
 
 
 ## Swap the train onto another route at a continuous world position.
-func _enter_route(rid: String, s: float, new_dir: int) -> void:
+func _enter_route(rid: String, s: float, new_dir: int, from_curve: LineCurve = null, from_join_s: float = 0.0) -> void:
 	var r: RailNetwork.Route = net.route(rid)
 	if r == null:
 		return
@@ -575,6 +581,7 @@ func _enter_route(rid: String, s: float, new_dir: int) -> void:
 	train.sim.closed = r.curve.closed
 	train.sim.dir = new_dir
 	train.sim.s = s
+	train.set_tail_join(from_curve, from_join_s)
 	director.loop_length = r.curve.length
 	print("[rail] route=%s s=%.1f dir=%d" % [rid, s, new_dir])
 
@@ -967,6 +974,7 @@ func _build_ui() -> void:
 	_engine_noise = EngineNoise.new()
 	_engine_noise.name = "EngineNoise"
 	add_child(_engine_noise)
+	_engine_noise.set_power(train.power)
 
 
 func _process(delta: float) -> void:
@@ -1607,6 +1615,8 @@ func _on_playtest_feature(id: String) -> void:
 func _rebuild_consist() -> void:
 	var plan := economy.consist_plan()
 	train.rebuild(plan, loco_json.get("cars", []), loco_json, economy.livery_color(economy.livery))
+	if _engine_noise != null:
+		_engine_noise.set_power(train.power)
 
 
 func _set_pedal_label() -> void:
