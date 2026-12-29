@@ -1,6 +1,6 @@
-# AGENTS.md — guidance for AI coding agents working on Mini Trains
+# AGENTS.md — guidance for AI coding agents working on Train Driver
 
-Mini Trains is a deliberately **small** Godot 4.x game: one closed rail
+Train Driver is a deliberately **small** Godot 4.x game: one closed rail
 loop, drive-and-deliver gameplay, using the model library from
 *Little Railway Worlds* (`../trainworld`). Its sibling project has the full
 conventions document; this one keeps the spirit, minus the scale.

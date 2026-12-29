@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build downloadable Mini Trains artefacts locally.
+# Build downloadable Train Driver artefacts locally.
 #
 #   tools/build_release.sh            # export what the installed templates allow
 #   GODOT=/path/to/godot tools/build_release.sh
@@ -30,16 +30,16 @@ have_template() { [ -f "$TEMPLATE_DIR/$1" ]; }
 if have_template linux_release.x86_64; then
 	echo "== export Linux"
 	mkdir -p build/linux
-	"$GODOT" --headless --path . --export-release "Linux" build/linux/MiniTrains.x86_64 >/dev/null
-	chmod +x build/linux/MiniTrains.x86_64
+	"$GODOT" --headless --path . --export-release "Linux" build/linux/train-driver.x86_64 >/dev/null
+	chmod +x build/linux/train-driver.x86_64
 	cat > build/README-linux.txt <<'EOF'
-Mini Trains (Linux x86_64)
-1. Make MiniTrains.x86_64 executable: chmod +x MiniTrains.x86_64
-2. Run it: ./MiniTrains.x86_64
+Train Driver (Linux x86_64)
+1. Make train-driver.x86_64 executable: chmod +x train-driver.x86_64
+2. Run it: ./train-driver.x86_64
 Requires OpenGL 3.3 (gl_compatibility renderer). Mouse/touch supported.
 EOF
-	rm -f dist/MiniTrains-linux-x86_64.zip
-	zip -q -j dist/MiniTrains-linux-x86_64.zip build/linux/MiniTrains.x86_64 build/README-linux.txt
+	rm -f dist/train-driver-linux-x86_64.zip
+	zip -q -j dist/train-driver-linux-x86_64.zip build/linux/train-driver.x86_64 build/README-linux.txt
 	rm -f build/README-linux.txt
 else
 	echo "!! Linux export template missing in $TEMPLATE_DIR — skipping Linux"
@@ -48,15 +48,15 @@ fi
 if have_template windows_release_x86_64.exe; then
 	echo "== export Windows"
 	mkdir -p build/windows
-	"$GODOT" --headless --path . --export-release "Windows Desktop" build/windows/MiniTrains.exe >/dev/null
+	"$GODOT" --headless --path . --export-release "Windows Desktop" build/windows/train-driver.exe >/dev/null
 	cat > build/README-windows.txt <<'EOF'
-Mini Trains (Windows x86_64)
+Train Driver (Windows x86_64)
 1. Unzip the folder.
-2. Run MiniTrains.exe
+2. Run train-driver.exe
 Requires OpenGL 3.3 (gl_compatibility renderer). Mouse/touch supported.
 EOF
-	rm -f dist/MiniTrains-windows-x86_64.zip
-	zip -q -j dist/MiniTrains-windows-x86_64.zip build/windows/MiniTrains.exe build/README-windows.txt
+	rm -f dist/train-driver-windows-x86_64.zip
+	zip -q -j dist/train-driver-windows-x86_64.zip build/windows/train-driver.exe build/README-windows.txt
 	rm -f build/README-windows.txt
 else
 	echo "!! Windows export template missing in $TEMPLATE_DIR — skipping Windows"

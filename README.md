@@ -1,6 +1,6 @@
-# Mini Trains
+# Train Driver
 
-![Mini Trains in action](docs/preview.png)
+![Train Driver in action](docs/preview.png)
 
 A tiny, touch-first **drive-and-deliver** railway game for Godot 4.x — a
 deliberately simpler sibling of *Little Railway Worlds* (`../trainworld`),
@@ -20,7 +20,7 @@ stations, and the joy of stopping exactly on the white line.
 4. At **Stone Pit Sidings** (freight yard) unload crates and load new ones.
 5. Spend coins in the **SHOP**: paint liveries, extra coaches/wagons and
    Rosie the pink diesel (faster, but she costs coins).
-6. Progress saves automatically to `user://mini_trains_save.json`.
+6. Progress saves automatically to `user://train_driver_save.json`.
 
 ## Controls
 
@@ -57,8 +57,8 @@ Tagged builds are produced by GitHub Actions (`.github/workflows/release.yml`):
 push a tag like `v0.1.0` and a GitHub Release appears with ready-to-play
 downloads:
 
-- `MiniTrains-linux-x86_64.zip` — single-file Linux build (`chmod +x`, run)
-- `MiniTrains-windows-x86_64.zip` — Windows build (run `MiniTrains.exe`)
+- `train-driver-linux-x86_64.zip` — single-file Linux build (`chmod +x`, run)
+- `train-driver-windows-x86_64.zip` — Windows build (run `train-driver.exe`)
 
 Manual runs from the Actions tab upload the same zips as workflow artefacts
 without publishing a release. Export settings live in `export_presets.cfg`
@@ -67,7 +67,7 @@ without publishing a release. Export settings live in `export_presets.cfg`
 Build the same artefacts locally with the installed export templates:
 
 ```bash
-tools/build_release.sh     # writes dist/MiniTrains-*.zip
+tools/build_release.sh     # writes dist/train-driver-*.zip
 ```
 
 ## Architecture (the simple version)
@@ -93,7 +93,7 @@ tools/build_release.sh     # writes dist/MiniTrains-*.zip
 ## Project layout
 
 ```text
-minitrains/
+train-driver/
 ├── data/           # line.json, locomotives.json, economy.json
 ├── scenes/         # Main.tscn (root; world is built in code from data)
 ├── scripts/

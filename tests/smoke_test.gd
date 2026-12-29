@@ -1,4 +1,4 @@
-## smoke_test.gd — headless test suite for Mini Trains.
+## smoke_test.gd — headless test suite for Train Driver.
 ##
 ## Run with:  godot --headless -s tests/smoke_test.gd
 ## Covers the pure/simulation layers only (curve, scatter, train physics,
@@ -953,6 +953,25 @@ func _test_economy() -> void:
 	reloaded.configure(econ_json, loco_json)
 	check(reloaded.load_game(), "save file loads")
 	check(reloaded.coins == eco.coins and reloaded.deliveries == eco.deliveries, "file round trip preserves state")
+	# Renamed project: an old "Mini Trains" save is adopted once.
+	var legacy_path := "user://mini_trains_save.json"
+	var keep_legacy := FileAccess.file_exists(legacy_path)
+	var legacy_text := FileAccess.get_file_as_string(legacy_path) if keep_legacy else ""
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	var lf := FileAccess.open(legacy_path, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({"coins": 77, "locomotive": "rosie", "unlocked_locos": ["puffer", "rosie"]}))
+	lf.close()
+	var migrated := Economy.new()
+	check(migrated.load_game(), "legacy Mini Trains save is adopted after rename")
+	check(migrated.coins == 77 and migrated.locomotive == "rosie", "migrated save keeps coins and engine")
+	migrated.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	if keep_legacy:
+		var lf2 := FileAccess.open(legacy_path, FileAccess.WRITE)
+		lf2.store_string(legacy_text)
+		lf2.close()
 	# Free test doubles so the ObjectDB stays clean at exit.
 	eco.free()
 	poor.free()

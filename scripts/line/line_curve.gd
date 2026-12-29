@@ -1,4 +1,4 @@
-## line_curve.gd — the single closed rail circuit Mini Trains runs on.
+## line_curve.gd — the single closed rail circuit Train Driver runs on.
 ##
 ## A Catmull-Rom spline through data-driven control points, resampled into a
 ## dense polyline with cumulative arc lengths. Everything else (track mesh,

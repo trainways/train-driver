@@ -1,4 +1,4 @@
-## splash_screen.gd — the opening card: "MINI TRAINS" in big warm letters
+## splash_screen.gd — the opening card: "TRAIN DRIVER" in big warm letters
 ## over a little pixel-train crossing the sky, gone within a few seconds or
 ## at the first tap. Drawn entirely in code (pixel textures, tweens) so it
 ## works offline with zero assets beyond the music sting underneath.
@@ -92,7 +92,7 @@ func _build() -> void:
 
 	# The word itself: cream letters, chocolate outline, a little arc of joy.
 	var title := Label.new()
-	title.text = "MINI TRAINS"
+	title.text = "TRAIN DRIVER"
 	title.add_theme_font_size_override("font_size", 108)
 	title.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82))
 	title.add_theme_color_override("font_outline_color", Color(0.28, 0.18, 0.1))

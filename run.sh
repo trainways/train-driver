@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mini Trains — live session launcher.
+# Train Driver — live session launcher.
 #
 # Hardware rendering ALWAYS: never pass LIBGL_ALWAYS_SOFTWARE here. A previous
 # workflow leaked that flag into desktop sessions and pinned the game onto

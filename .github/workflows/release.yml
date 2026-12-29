@@ -49,43 +49,43 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/linux
-          "$GODOT_BIN" --headless --path . --export-release "Linux" build/linux/MiniTrains.x86_64
-          chmod +x build/linux/MiniTrains.x86_64
+          "$GODOT_BIN" --headless --path . --export-release "Linux" build/linux/train-driver.x86_64
+          chmod +x build/linux/train-driver.x86_64
 
       - name: Export Windows
         run: |
           set -euo pipefail
           mkdir -p build/windows
-          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" build/windows/MiniTrains.exe
+          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" build/windows/train-driver.exe
 
       - name: Package downloads
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp build/linux/MiniTrains.x86_64 dist/MiniTrains.x86_64
+          cp build/linux/train-driver.x86_64 dist/train-driver.x86_64
           printf '%s\n' \
-            'Mini Trains (Linux x86_64)' \
-            '1. Make MiniTrains.x86_64 executable: chmod +x MiniTrains.x86_64' \
-            '2. Run it: ./MiniTrains.x86_64' \
+            'Train Driver (Linux x86_64)' \
+            '1. Make train-driver.x86_64 executable: chmod +x train-driver.x86_64' \
+            '2. Run it: ./train-driver.x86_64' \
             'Requires OpenGL 3.3 (gl_compatibility renderer). Mouse/touch supported.' \
             > dist/README-linux.txt
-          (cd dist && zip -q MiniTrains-linux-x86_64.zip MiniTrains.x86_64 README-linux.txt)
-          rm -f dist/MiniTrains.x86_64 dist/README-linux.txt
-          cp build/windows/MiniTrains.exe dist/MiniTrains.exe
+          (cd dist && zip -q train-driver-linux-x86_64.zip train-driver.x86_64 README-linux.txt)
+          rm -f dist/train-driver.x86_64 dist/README-linux.txt
+          cp build/windows/train-driver.exe dist/train-driver.exe
           printf '%s\n' \
-            'Mini Trains (Windows x86_64)' \
+            'Train Driver (Windows x86_64)' \
             '1. Unzip the folder.' \
-            '2. Run MiniTrains.exe' \
+            '2. Run train-driver.exe' \
             'Requires OpenGL 3.3 (gl_compatibility renderer). Mouse/touch supported.' \
             > dist/README-windows.txt
-          (cd dist && zip -q MiniTrains-windows-x86_64.zip MiniTrains.exe README-windows.txt)
-          rm -f dist/MiniTrains.exe dist/README-windows.txt
+          (cd dist && zip -q train-driver-windows-x86_64.zip train-driver.exe README-windows.txt)
+          rm -f dist/train-driver.exe dist/README-windows.txt
           ls -lh dist/
 
       - name: Upload workflow artefacts
         uses: actions/upload-artifact@v4
         with:
-          name: MiniTrains-${{ github.ref_name || github.sha }}
+          name: train-driver-${{ github.ref_name || github.sha }}
           path: dist/*.zip
           if-no-files-found: error
 

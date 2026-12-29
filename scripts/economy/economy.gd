@@ -9,7 +9,10 @@ class_name Economy
 
 signal changed
 
-const SAVE_PATH := "user://mini_trains_save.json"
+const SAVE_PATH := "user://train_driver_save.json"
+## The project used to be called "Mini Trains": adopt its save once so coins,
+## records and settings survive the rename.
+const LEGACY_SAVES := ["user://mini_trains_save.json"]
 
 var coins := 0
 var deliveries := 0
@@ -318,6 +321,8 @@ func save_game() -> void:
 
 func load_game() -> bool:
 	if not FileAccess.file_exists(SAVE_PATH):
+		_migrate_legacy_save()
+	if not FileAccess.file_exists(SAVE_PATH):
 		return false
 	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if f == null:
@@ -331,6 +336,27 @@ func load_game() -> bool:
 	from_dict(parsed)
 	_dirty = false
 	return true
+
+
+## Copy an old-location save into the renamed project's slot (first run only).
+func _migrate_legacy_save() -> bool:
+	var candidates: Array = LEGACY_SAVES.duplicate()
+	var old_dir := ProjectSettings.globalize_path("user://").simplify_path() \
+		.path_join("..").path_join("Mini Trains").path_join("mini_trains_save.json")
+	candidates.append(old_dir)
+	for path in candidates:
+		if not FileAccess.file_exists(path):
+			continue
+		var text := FileAccess.get_file_as_string(path)
+		if text == "":
+			continue
+		var out := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+		if out == null:
+			return false
+		out.store_string(text)
+		out.close()
+		return true
+	return false
 
 
 ## Called every frame by Main; saves a couple of seconds after changes.
